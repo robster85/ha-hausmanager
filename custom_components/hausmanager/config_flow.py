@@ -1,0 +1,310 @@
+"""Einrichtung und Pflege über die Oberfläche.
+
+Einrichten: ein Klick, keine Eingaben. Danach unter „Konfigurieren“ Personen
+und Aufgaben anlegen, ändern und entfernen.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import voluptuous as vol
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import callback
+from homeassistant.helpers import selector as sel
+from homeassistant.util import slugify
+
+from .const import DOMAIN
+from .manager import HausmanagerError, HausmanagerManager
+from .models import (
+    DEFAULT_CATEGORY,
+    DEFAULT_COLOR,
+    RHYTHMS,
+    TIMES_OF_DAY,
+    WEEK_PARITIES,
+    WEEKDAYS,
+    WEEKLY,
+    Person,
+    Task,
+)
+
+MENU = ["person_add", "person_edit", "person_remove", "task_add", "task_edit", "task_remove"]
+
+
+class HausmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
+    VERSION = 1
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="Hausmanager", data={})
+        return self.async_show_form(step_id="user")
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return HausmanagerOptionsFlow()
+
+
+# ------------------------------------------------------------------- Helfer
+
+
+def _suggest(value: Any) -> dict[str, Any] | None:
+    """Vorbelegung, die man auch leeren kann (anders als `default`)."""
+    return None if value in (None, "", []) else {"suggested_value": value}
+
+
+def _hex_to_rgb(value: str) -> list[int]:
+    return [int(value[i : i + 2], 16) for i in (1, 3, 5)]
+
+
+def _rgb_to_hex(value: list[int] | None) -> str:
+    if not value:
+        return DEFAULT_COLOR
+    return "#" + "".join(f"{max(0, min(255, int(c))):02x}" for c in value)
+
+
+def _select(options: list[str] | tuple[str, ...], translation_key: str) -> sel.SelectSelector:
+    return sel.SelectSelector(
+        sel.SelectSelectorConfig(
+            options=list(options),
+            translation_key=translation_key,
+            mode=sel.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _person_options(manager: HausmanagerManager) -> list[sel.SelectOptionDict]:
+    persons = sorted(manager.persons.values(), key=lambda p: p.name.lower())
+    return [sel.SelectOptionDict(value=p.id, label=p.name) for p in persons]
+
+
+def _task_options(manager: HausmanagerManager) -> list[sel.SelectOptionDict]:
+    tasks = sorted(manager.tasks.values(), key=lambda t: (t.category.lower(), t.name.lower()))
+    return [sel.SelectOptionDict(value=t.id, label=f"{t.name} ({t.category})") for t in tasks]
+
+
+def _pick(options: list[sel.SelectOptionDict], key: str) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required(key): sel.SelectSelector(
+                sel.SelectSelectorConfig(options=options, mode=sel.SelectSelectorMode.DROPDOWN)
+            )
+        }
+    )
+
+
+def _person_schema(current: Person | None) -> vol.Schema:
+    return vol.Schema(
+        {
+            vol.Required("name", default=current.name if current else vol.UNDEFINED): sel.TextSelector(),
+            vol.Required("child", default=current.child if current else False): sel.BooleanSelector(),
+            vol.Required(
+                "color", default=_hex_to_rgb(current.color if current else DEFAULT_COLOR)
+            ): sel.ColorRGBSelector(),
+            vol.Optional(
+                "person_entity", description=_suggest(current.person_entity if current else None)
+            ): sel.EntitySelector(sel.EntitySelectorConfig(domain="person")),
+        }
+    )
+
+
+def _person_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": user_input["name"].strip(),
+        "child": bool(user_input.get("child", False)),
+        "color": _rgb_to_hex(user_input.get("color")),
+        "person_entity": user_input.get("person_entity") or None,
+    }
+
+
+def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schema:
+    c = current
+    persons = _person_options(manager)
+    weekday = WEEKDAYS[c.weekday] if c and c.weekday is not None else None
+    return vol.Schema(
+        {
+            vol.Required("name", default=c.name if c else vol.UNDEFINED): sel.TextSelector(),
+            vol.Required("category", default=c.category if c else DEFAULT_CATEGORY): sel.TextSelector(),
+            vol.Required("rhythm", default=c.rhythm if c else WEEKLY): _select(RHYTHMS, "rhythm"),
+            vol.Required("duration", default=c.duration if c else 10): sel.NumberSelector(
+                sel.NumberSelectorConfig(
+                    min=1, max=1440, step=1, unit_of_measurement="min", mode=sel.NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional("weekday", description=_suggest(weekday)): _select(WEEKDAYS, "weekday"),
+            vol.Optional("week_parity", description=_suggest(c.week_parity if c else None)): _select(
+                WEEK_PARITIES, "week_parity"
+            ),
+            vol.Optional("time_of_day", description=_suggest(c.time_of_day if c else None)): _select(
+                TIMES_OF_DAY, "time_of_day"
+            ),
+            vol.Optional("eligible", description=_suggest(c.eligible if c else None)): sel.SelectSelector(
+                sel.SelectSelectorConfig(options=persons, multiple=True, mode=sel.SelectSelectorMode.LIST)
+            ),
+            vol.Optional(
+                "default_assignee", description=_suggest(c.default_assignee if c else None)
+            ): sel.SelectSelector(sel.SelectSelectorConfig(options=persons, mode=sel.SelectSelectorMode.DROPDOWN)),
+            vol.Required("max_postpone_days", default=c.max_postpone_days if c else 3): sel.NumberSelector(
+                sel.NumberSelectorConfig(min=0, max=365, step=1, mode=sel.NumberSelectorMode.BOX)
+            ),
+            vol.Optional("area", description=_suggest(c.area if c else None)): sel.AreaSelector(),
+            vol.Optional("trigger_hint", description=_suggest(c.trigger_hint if c else None)): sel.TextSelector(),
+            vol.Required("active", default=c.active if c else True): sel.BooleanSelector(),
+        }
+    )
+
+
+def _task_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "name": user_input["name"].strip(),
+        "category": user_input["category"].strip() or DEFAULT_CATEGORY,
+        "rhythm": user_input["rhythm"],
+        "duration": int(user_input["duration"]),
+        "weekday": user_input.get("weekday") or None,
+        "week_parity": user_input.get("week_parity") or None,
+        "time_of_day": user_input.get("time_of_day") or None,
+        "eligible": list(user_input.get("eligible") or []),
+        "default_assignee": user_input.get("default_assignee") or None,
+        "max_postpone_days": int(user_input["max_postpone_days"]),
+        "area": user_input.get("area") or None,
+        "trigger_hint": (user_input.get("trigger_hint") or "").strip() or None,
+        "active": bool(user_input.get("active", True)),
+    }
+
+
+# -------------------------------------------------------------- Pflege-Dialog
+
+
+class HausmanagerOptionsFlow(OptionsFlow):
+    """Menü „Konfigurieren“: Personen und Aufgaben pflegen."""
+
+    def __init__(self) -> None:
+        self._selected: str | None = None
+
+    @property
+    def _manager(self) -> HausmanagerManager:
+        return self.config_entry.runtime_data
+
+    def _loaded(self) -> bool:
+        return self.config_entry.state is ConfigEntryState.LOADED
+
+    def _finish(self) -> ConfigFlowResult:
+        # Die Daten liegen im Speicher der Integration, die Optionen bleiben unverändert.
+        return self.async_create_entry(data=dict(self.config_entry.options))
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._loaded():
+            return self.async_abort(reason="not_loaded")
+        return self.async_show_menu(step_id="init", menu_options=MENU)
+
+    # Personen ----------------------------------------------------------------
+
+    async def async_step_person_add(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._person_form("person_add", user_input, None)
+
+    async def async_step_person_edit(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._manager.persons:
+            return self.async_abort(reason="no_persons")
+        if user_input is not None:
+            self._selected = user_input["person_id"]
+            return await self.async_step_person_form()
+        return self.async_show_form(
+            step_id="person_edit", data_schema=_pick(_person_options(self._manager), "person_id")
+        )
+
+    async def async_step_person_form(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._person_form("person_form", user_input, self._selected)
+
+    async def _person_form(
+        self, step_id: str, user_input: dict[str, Any] | None, person_id: str | None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            data = _person_from_form(user_input)
+            if person_id:
+                data["id"] = person_id
+            elif data["name"] and self._manager.persons.get(slugify(data["name"])):
+                errors["base"] = "person_exists"
+            if not errors:
+                try:
+                    await self._manager.async_set_person(data)
+                except HausmanagerError as err:
+                    errors["base"] = "invalid"
+                    placeholders["error"] = str(err)
+                else:
+                    return self._finish()
+        current = self._manager.persons.get(person_id) if person_id else None
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=_person_schema(current),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_person_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._manager.persons:
+            return self.async_abort(reason="no_persons")
+        if user_input is not None:
+            await self._manager.async_remove_person(user_input["person_id"])
+            return self._finish()
+        return self.async_show_form(
+            step_id="person_remove", data_schema=_pick(_person_options(self._manager), "person_id")
+        )
+
+    # Aufgaben ----------------------------------------------------------------
+
+    async def async_step_task_add(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._task_form("task_add", user_input, None)
+
+    async def async_step_task_edit(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._manager.tasks:
+            return self.async_abort(reason="no_tasks")
+        if user_input is not None:
+            self._selected = user_input["task_id"]
+            return await self.async_step_task_form()
+        return self.async_show_form(step_id="task_edit", data_schema=_pick(_task_options(self._manager), "task_id"))
+
+    async def async_step_task_form(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        return await self._task_form("task_form", user_input, self._selected)
+
+    async def _task_form(
+        self, step_id: str, user_input: dict[str, Any] | None, task_id: str | None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            data = _task_from_form(user_input)
+            if task_id:
+                data["id"] = task_id
+            elif data["name"] and self._manager.tasks.get(slugify(data["name"])):
+                errors["base"] = "task_exists"
+            if not errors:
+                try:
+                    await self._manager.async_set_task(data)
+                except HausmanagerError as err:
+                    errors["base"] = "invalid"
+                    placeholders["error"] = str(err)
+                else:
+                    return self._finish()
+        current = self._manager.tasks.get(task_id) if task_id else None
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=_task_schema(self._manager, current),
+            errors=errors,
+            description_placeholders=placeholders,
+        )
+
+    async def async_step_task_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if not self._manager.tasks:
+            return self.async_abort(reason="no_tasks")
+        if user_input is not None:
+            await self._manager.async_remove_task(user_input["task_id"])
+            return self._finish()
+        return self.async_show_form(step_id="task_remove", data_schema=_pick(_task_options(self._manager), "task_id"))

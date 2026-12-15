@@ -1,0 +1,41 @@
+"""Konstanten der Integration Hausmanager."""
+
+DOMAIN = "hausmanager"
+
+STORAGE_KEY = "hausmanager.data"
+STORAGE_VERSION = 1
+
+# Erledigte Termine so lange im Speicher behalten (für Wochenpunkte und Rückblick)
+KEEP_DONE_DAYS = 35
+
+# Sekunden, die nach einer Änderung an Personen oder Bedarfs-Aufgaben gewartet
+# wird, bevor die Entitäten neu aufgebaut werden (fasst mehrere Änderungen zusammen)
+RELOAD_DELAY = 2
+
+EVENT_TASK_COMPLETED = "hausmanager_task_completed"
+EVENT_TASK_UNDONE = "hausmanager_task_undone"
+
+FAMILY_LIST = "family"
+FAMILY_LIST_NAME = "Familie"
+
+SERVICE_COMPLETE = "complete"
+SERVICE_UNDO = "undo"
+SERVICE_POSTPONE = "postpone"
+SERVICE_SKIP = "skip"
+SERVICE_ASSIGN = "assign"
+SERVICE_TRIGGER = "trigger"
+SERVICE_GENERATE = "generate"
+SERVICE_SET_PERSON = "set_person"
+SERVICE_REMOVE_PERSON = "remove_person"
+SERVICE_SET_TASK = "set_task"
+SERVICE_REMOVE_TASK = "remove_task"
+SERVICE_IMPORT_DATA = "import_data"
+SERVICE_EXPORT_DATA = "export_data"
+
+ATTR_OCCURRENCE_ID = "occurrence_id"
+ATTR_TASK_ID = "task_id"
+ATTR_PERSON = "person"
+ATTR_PERSON_ID = "person_id"
+ATTR_DAYS = "days"
+ATTR_PERSONS = "persons"
+ATTR_TASKS = "tasks"

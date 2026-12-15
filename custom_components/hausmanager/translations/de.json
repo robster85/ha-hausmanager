@@ -1,0 +1,400 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hausmanager",
+        "description": "Richtet den Haushaltsplaner ein. Personen und Aufgaben legst du danach unter „Konfigurieren“ an."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Hausmanager ist bereits eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hausmanager",
+        "menu_options": {
+          "person_add": "Person hinzufügen",
+          "person_edit": "Person bearbeiten",
+          "person_remove": "Person entfernen",
+          "task_add": "Aufgabe hinzufügen",
+          "task_edit": "Aufgabe bearbeiten",
+          "task_remove": "Aufgabe entfernen"
+        }
+      },
+      "person_add": {
+        "title": "Person hinzufügen",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "child": "Kind",
+          "color": "Farbe",
+          "person_entity": "Person in Home Assistant"
+        },
+        "data_description": {
+          "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
+          "color": "Für die Liste und die Effekte der Person auf dem Dashboard.",
+          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard."
+        }
+      },
+      "person_edit": {
+        "title": "Person bearbeiten",
+        "description": "",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "person_form": {
+        "title": "Person bearbeiten",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "child": "Kind",
+          "color": "Farbe",
+          "person_entity": "Person in Home Assistant"
+        },
+        "data_description": {
+          "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
+          "color": "Für die Liste und die Effekte der Person auf dem Dashboard.",
+          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard."
+        }
+      },
+      "person_remove": {
+        "title": "Person entfernen",
+        "description": "Offene Aufgaben der Person wandern auf die Familienliste. Ihre Punkte werden entfernt.",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "task_add": {
+        "title": "Aufgabe hinzufügen",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "category": "Kategorie",
+          "rhythm": "Rhythmus",
+          "duration": "Dauer",
+          "weekday": "Wochentag",
+          "week_parity": "Kalenderwoche",
+          "time_of_day": "Tageszeit",
+          "eligible": "Wer kommt infrage",
+          "default_assignee": "Feste Zuständigkeit",
+          "max_postpone_days": "Max. Aufschub (Tage)",
+          "area": "Bereich",
+          "trigger_hint": "Hinweis zum Auslöser",
+          "active": "Aktiv"
+        },
+        "data_description": {
+          "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
+          "duration": "1 Punkt pro angefangene 5 Minuten.",
+          "weekday": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag.",
+          "week_parity": "Nur für „alle 2 Wochen“.",
+          "eligible": "Leer heißt: alle.",
+          "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
+          "max_postpone_days": "0 heißt: nicht aufschiebbar.",
+          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst."
+        }
+      },
+      "task_edit": {
+        "title": "Aufgabe bearbeiten",
+        "description": "",
+        "data": {
+          "task_id": "Aufgabe"
+        }
+      },
+      "task_form": {
+        "title": "Aufgabe bearbeiten",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "category": "Kategorie",
+          "rhythm": "Rhythmus",
+          "duration": "Dauer",
+          "weekday": "Wochentag",
+          "week_parity": "Kalenderwoche",
+          "time_of_day": "Tageszeit",
+          "eligible": "Wer kommt infrage",
+          "default_assignee": "Feste Zuständigkeit",
+          "max_postpone_days": "Max. Aufschub (Tage)",
+          "area": "Bereich",
+          "trigger_hint": "Hinweis zum Auslöser",
+          "active": "Aktiv"
+        },
+        "data_description": {
+          "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
+          "duration": "1 Punkt pro angefangene 5 Minuten.",
+          "weekday": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag.",
+          "week_parity": "Nur für „alle 2 Wochen“.",
+          "eligible": "Leer heißt: alle.",
+          "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
+          "max_postpone_days": "0 heißt: nicht aufschiebbar.",
+          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst."
+        }
+      },
+      "task_remove": {
+        "title": "Aufgabe entfernen",
+        "description": "Entfernt die Aufgabe und alle ihre Termine. Schon verdiente Punkte bleiben.",
+        "data": {
+          "task_id": "Aufgabe"
+        }
+      }
+    },
+    "error": {
+      "invalid": "{error}",
+      "person_exists": "Eine Person mit diesem Namen gibt es schon.",
+      "task_exists": "Eine Aufgabe mit diesem Namen gibt es schon."
+    },
+    "abort": {
+      "not_loaded": "Hausmanager ist nicht geladen.",
+      "no_persons": "Es gibt noch keine Personen.",
+      "no_tasks": "Es gibt noch keine Aufgaben."
+    }
+  },
+  "selector": {
+    "rhythm": {
+      "options": {
+        "daily": "Täglich",
+        "weekly": "Wöchentlich",
+        "biweekly": "Alle 2 Wochen",
+        "monthly": "Monatlich",
+        "quarterly": "Quartal",
+        "half_yearly": "Halbjährlich",
+        "yearly": "Jährlich",
+        "on_demand": "Bei Bedarf"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Montag",
+        "tue": "Dienstag",
+        "wed": "Mittwoch",
+        "thu": "Donnerstag",
+        "fri": "Freitag",
+        "sat": "Samstag",
+        "sun": "Sonntag"
+      }
+    },
+    "week_parity": {
+      "options": {
+        "even": "Gerade Kalenderwochen",
+        "odd": "Ungerade Kalenderwochen"
+      }
+    },
+    "time_of_day": {
+      "options": {
+        "morning": "Morgens",
+        "afternoon": "Nachmittags",
+        "evening": "Abends"
+      }
+    }
+  },
+  "services": {
+    "complete": {
+      "name": "Aufgabe abhaken",
+      "description": "Hakt einen fälligen Termin ab und schreibt die Punkte gut.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Wer es erledigt hat. Ohne Angabe: die zugeteilte Person."
+        }
+      }
+    },
+    "undo": {
+      "name": "Abhaken rückgängig",
+      "description": "Setzt einen erledigten Termin zurück und zieht die Punkte wieder ab.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        }
+      }
+    },
+    "postpone": {
+      "name": "Aufschieben",
+      "description": "Verschiebt einen Termin um einige Tage, höchstens bis zum Maximum der Aufgabe.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        },
+        "days": {
+          "name": "Tage",
+          "description": "Anzahl Tage."
+        }
+      }
+    },
+    "skip": {
+      "name": "Überspringen",
+      "description": "Lässt einen Termin ohne Punkte ausfallen. Für den Rhythmus zählt er wie erledigt.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        }
+      }
+    },
+    "assign": {
+      "name": "Zuteilen",
+      "description": "Teilt einen Termin einer Person zu. Ohne Person: Familienliste.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID der Person."
+        }
+      }
+    },
+    "trigger": {
+      "name": "Aufgabe auslösen",
+      "description": "Legt einen Termin für heute an, z. B. aus einer Automation. Gibt die ID des Termins zurück.",
+      "fields": {
+        "task_id": {
+          "name": "Aufgabe",
+          "description": "ID der Aufgabe."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Direkt dieser Person zuteilen."
+        }
+      }
+    },
+    "generate": {
+      "name": "Tagesplan erzeugen",
+      "description": "Legt die heute fälligen Termine an. Läuft sonst automatisch um Mitternacht."
+    },
+    "set_person": {
+      "name": "Person anlegen oder ändern",
+      "description": "Legt eine Person an oder ändert die angegebenen Felder. Gibt die ID zurück.",
+      "fields": {
+        "person_id": {
+          "name": "ID der Person",
+          "description": "Zum Ändern. Bei neuen Personen wird sie ohne Angabe aus dem Namen gebildet."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Pflicht bei einer neuen Person."
+        },
+        "child": {
+          "name": "Kind",
+          "description": "Kinder können später eigene Kontingente und Belohnungen bekommen."
+        },
+        "color": {
+          "name": "Farbe",
+          "description": "Als #rrggbb."
+        },
+        "person_entity": {
+          "name": "Person in Home Assistant",
+          "description": "Optional, z. B. für das Bild auf dem Dashboard."
+        }
+      }
+    },
+    "remove_person": {
+      "name": "Person entfernen",
+      "description": "Entfernt eine Person. Offene Termine wandern auf die Familienliste.",
+      "fields": {
+        "person_id": {
+          "name": "ID der Person",
+          "description": "ID der Person."
+        }
+      }
+    },
+    "set_task": {
+      "name": "Aufgabe anlegen oder ändern",
+      "description": "Legt eine Aufgabe an oder ändert die angegebenen Felder. Gibt die ID zurück.",
+      "fields": {
+        "task_id": {
+          "name": "ID der Aufgabe",
+          "description": "Zum Ändern. Bei neuen Aufgaben wird sie ohne Angabe aus dem Namen gebildet."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name der Aufgabe. Pflicht bei einer neuen Aufgabe."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Zum Gruppieren, z. B. Küche."
+        },
+        "rhythm": {
+          "name": "Rhythmus",
+          "description": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "1 Punkt pro angefangene 5 Minuten."
+        },
+        "weekday": {
+          "name": "Wochentag",
+          "description": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag."
+        },
+        "week_parity": {
+          "name": "Kalenderwoche",
+          "description": "Nur für „alle 2 Wochen“."
+        },
+        "time_of_day": {
+          "name": "Tageszeit",
+          "description": "Tageszeit"
+        },
+        "eligible": {
+          "name": "Wer kommt infrage",
+          "description": "IDs der Personen. Leer heißt: alle."
+        },
+        "default_assignee": {
+          "name": "Feste Zuständigkeit",
+          "description": "ID der Person. Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste."
+        },
+        "max_postpone_days": {
+          "name": "Max. Aufschub (Tage)",
+          "description": "0 heißt: nicht aufschiebbar."
+        },
+        "area": {
+          "name": "Bereich",
+          "description": "Bereichs-ID in Home Assistant."
+        },
+        "trigger_hint": {
+          "name": "Hinweis zum Auslöser",
+          "description": "Freier Text, z. B. was die Aufgabe auslöst."
+        },
+        "active": {
+          "name": "Aktiv",
+          "description": "Inaktive Aufgaben werden nie fällig."
+        }
+      }
+    },
+    "remove_task": {
+      "name": "Aufgabe entfernen",
+      "description": "Entfernt eine Aufgabe und alle ihre Termine.",
+      "fields": {
+        "task_id": {
+          "name": "ID der Aufgabe",
+          "description": "ID der Aufgabe."
+        }
+      }
+    },
+    "import_data": {
+      "name": "Importieren",
+      "description": "Legt mehrere Personen und Aufgaben auf einmal an oder ändert sie. Alles oder nichts.",
+      "fields": {
+        "persons": {
+          "name": "Personen",
+          "description": "Liste von Personen mit den Feldern von „Person anlegen oder ändern“; id statt person_id."
+        },
+        "tasks": {
+          "name": "Aufgaben",
+          "description": "Liste von Aufgaben mit den Feldern von „Aufgabe anlegen oder ändern“; id statt task_id."
+        }
+      }
+    },
+    "export_data": {
+      "name": "Exportieren",
+      "description": "Gibt alle Personen, Aufgaben und Termine zurück."
+    }
+  }
+}

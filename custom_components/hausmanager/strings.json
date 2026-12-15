@@ -1,0 +1,400 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hausmanager",
+        "description": "Sets up the household planner. Add people and tasks afterwards under Configure."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Hausmanager is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Hausmanager",
+        "menu_options": {
+          "person_add": "Add person",
+          "person_edit": "Edit person",
+          "person_remove": "Remove person",
+          "task_add": "Add task",
+          "task_edit": "Edit task",
+          "task_remove": "Remove task"
+        }
+      },
+      "person_add": {
+        "title": "Add person",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "child": "Child",
+          "color": "Color",
+          "person_entity": "Home Assistant person"
+        },
+        "data_description": {
+          "child": "Children can later get their own quotas and rewards.",
+          "color": "Used for the person's list and effects on the dashboard.",
+          "person_entity": "Optional, e.g. for the picture on the dashboard."
+        }
+      },
+      "person_edit": {
+        "title": "Edit person",
+        "description": "",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "person_form": {
+        "title": "Edit person",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "child": "Child",
+          "color": "Color",
+          "person_entity": "Home Assistant person"
+        },
+        "data_description": {
+          "child": "Children can later get their own quotas and rewards.",
+          "color": "Used for the person's list and effects on the dashboard.",
+          "person_entity": "Optional, e.g. for the picture on the dashboard."
+        }
+      },
+      "person_remove": {
+        "title": "Remove person",
+        "description": "Open tasks of this person move to the family list. Their points are removed.",
+        "data": {
+          "person_id": "Person"
+        }
+      },
+      "task_add": {
+        "title": "Add task",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "category": "Category",
+          "rhythm": "Rhythm",
+          "duration": "Duration",
+          "weekday": "Weekday",
+          "week_parity": "Calendar week",
+          "time_of_day": "Time of day",
+          "eligible": "Who can do it",
+          "default_assignee": "Fixed assignee",
+          "max_postpone_days": "Max. postponement (days)",
+          "area": "Area",
+          "trigger_hint": "Trigger note",
+          "active": "Active"
+        },
+        "data_description": {
+          "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
+          "duration": "1 point per started 5 minutes.",
+          "weekday": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day.",
+          "week_parity": "Only for every 2 weeks.",
+          "eligible": "Empty means everyone.",
+          "default_assignee": "Without: the only eligible person, otherwise the family list.",
+          "max_postpone_days": "0 means it cannot be postponed.",
+          "trigger_hint": "Free text, e.g. what triggers the task."
+        }
+      },
+      "task_edit": {
+        "title": "Edit task",
+        "description": "",
+        "data": {
+          "task_id": "Task"
+        }
+      },
+      "task_form": {
+        "title": "Edit task",
+        "description": "{error}",
+        "data": {
+          "name": "Name",
+          "category": "Category",
+          "rhythm": "Rhythm",
+          "duration": "Duration",
+          "weekday": "Weekday",
+          "week_parity": "Calendar week",
+          "time_of_day": "Time of day",
+          "eligible": "Who can do it",
+          "default_assignee": "Fixed assignee",
+          "max_postpone_days": "Max. postponement (days)",
+          "area": "Area",
+          "trigger_hint": "Trigger note",
+          "active": "Active"
+        },
+        "data_description": {
+          "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
+          "duration": "1 point per started 5 minutes.",
+          "weekday": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day.",
+          "week_parity": "Only for every 2 weeks.",
+          "eligible": "Empty means everyone.",
+          "default_assignee": "Without: the only eligible person, otherwise the family list.",
+          "max_postpone_days": "0 means it cannot be postponed.",
+          "trigger_hint": "Free text, e.g. what triggers the task."
+        }
+      },
+      "task_remove": {
+        "title": "Remove task",
+        "description": "Removes the task and all of its to-do items. Points already earned remain.",
+        "data": {
+          "task_id": "Task"
+        }
+      }
+    },
+    "error": {
+      "invalid": "{error}",
+      "person_exists": "A person with this name already exists.",
+      "task_exists": "A task with this name already exists."
+    },
+    "abort": {
+      "not_loaded": "Hausmanager is not loaded.",
+      "no_persons": "There are no people yet.",
+      "no_tasks": "There are no tasks yet."
+    }
+  },
+  "selector": {
+    "rhythm": {
+      "options": {
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "biweekly": "Every 2 weeks",
+        "monthly": "Monthly",
+        "quarterly": "Quarterly",
+        "half_yearly": "Every 6 months",
+        "yearly": "Yearly",
+        "on_demand": "On demand"
+      }
+    },
+    "weekday": {
+      "options": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      }
+    },
+    "week_parity": {
+      "options": {
+        "even": "Even calendar weeks",
+        "odd": "Odd calendar weeks"
+      }
+    },
+    "time_of_day": {
+      "options": {
+        "morning": "Morning",
+        "afternoon": "Afternoon",
+        "evening": "Evening"
+      }
+    }
+  },
+  "services": {
+    "complete": {
+      "name": "Complete task",
+      "description": "Marks a to-do item as done and credits the points.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of the to-do item (its uid)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Who did it. Default: the assigned person."
+        }
+      }
+    },
+    "undo": {
+      "name": "Undo completion",
+      "description": "Reopens a completed to-do item and removes its points.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of the to-do item (its uid)."
+        }
+      }
+    },
+    "postpone": {
+      "name": "Postpone",
+      "description": "Moves a to-do item by some days, up to the task's maximum.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of the to-do item (its uid)."
+        },
+        "days": {
+          "name": "Days",
+          "description": "Number of days."
+        }
+      }
+    },
+    "skip": {
+      "name": "Skip",
+      "description": "Skips a to-do item without points. It still counts for the rhythm.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of the to-do item (its uid)."
+        }
+      }
+    },
+    "assign": {
+      "name": "Assign",
+      "description": "Assigns a to-do item to a person. Without a person: family list.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of the to-do item (its uid)."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Person ID."
+        }
+      }
+    },
+    "trigger": {
+      "name": "Trigger task",
+      "description": "Creates a to-do item for today, e.g. from an automation. Returns its ID.",
+      "fields": {
+        "task_id": {
+          "name": "Task",
+          "description": "Task ID."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Assign directly to this person."
+        }
+      }
+    },
+    "generate": {
+      "name": "Create daily plan",
+      "description": "Creates the to-do items due today. Otherwise runs automatically at midnight."
+    },
+    "set_person": {
+      "name": "Set person",
+      "description": "Creates a person or changes the given fields. Returns the person ID.",
+      "fields": {
+        "person_id": {
+          "name": "Person ID",
+          "description": "To change a person. For a new one, the ID is derived from the name if omitted."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Required for a new person."
+        },
+        "child": {
+          "name": "Child",
+          "description": "Children can later get their own quotas and rewards."
+        },
+        "color": {
+          "name": "Color",
+          "description": "As #rrggbb."
+        },
+        "person_entity": {
+          "name": "Home Assistant person",
+          "description": "Optional, e.g. for the picture on the dashboard."
+        }
+      }
+    },
+    "remove_person": {
+      "name": "Remove person",
+      "description": "Removes a person. Open to-do items move to the family list.",
+      "fields": {
+        "person_id": {
+          "name": "Person ID",
+          "description": "Person ID."
+        }
+      }
+    },
+    "set_task": {
+      "name": "Set task",
+      "description": "Creates a task or changes the given fields. Returns the task ID.",
+      "fields": {
+        "task_id": {
+          "name": "Task ID",
+          "description": "To change a task. For a new one, the ID is derived from the name if omitted."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name of the task. Required for a new task."
+        },
+        "category": {
+          "name": "Category",
+          "description": "For grouping, e.g. kitchen."
+        },
+        "rhythm": {
+          "name": "Rhythm",
+          "description": "Monthly and longer rhythms count from the last completion. On demand: only via button or action."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "1 point per started 5 minutes."
+        },
+        "weekday": {
+          "name": "Weekday",
+          "description": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day."
+        },
+        "week_parity": {
+          "name": "Calendar week",
+          "description": "Only for every 2 weeks."
+        },
+        "time_of_day": {
+          "name": "Time of day",
+          "description": "Time of day"
+        },
+        "eligible": {
+          "name": "Who can do it",
+          "description": "Person IDs. Empty means everyone."
+        },
+        "default_assignee": {
+          "name": "Fixed assignee",
+          "description": "Person ID. Without: the only eligible person, otherwise the family list."
+        },
+        "max_postpone_days": {
+          "name": "Max. postponement (days)",
+          "description": "0 means it cannot be postponed."
+        },
+        "area": {
+          "name": "Area",
+          "description": "Area ID in Home Assistant."
+        },
+        "trigger_hint": {
+          "name": "Trigger note",
+          "description": "Free text, e.g. what triggers the task."
+        },
+        "active": {
+          "name": "Active",
+          "description": "Inactive tasks are never due."
+        }
+      }
+    },
+    "remove_task": {
+      "name": "Remove task",
+      "description": "Removes a task and all of its to-do items.",
+      "fields": {
+        "task_id": {
+          "name": "Task ID",
+          "description": "Task ID."
+        }
+      }
+    },
+    "import_data": {
+      "name": "Import",
+      "description": "Creates or changes several people and tasks at once. All or nothing.",
+      "fields": {
+        "persons": {
+          "name": "People",
+          "description": "List of people with the fields of Set person; id instead of person_id."
+        },
+        "tasks": {
+          "name": "Tasks",
+          "description": "List of tasks with the fields of Set task; id instead of task_id."
+        }
+      }
+    },
+    "export_data": {
+      "name": "Export",
+      "description": "Returns all people, tasks and to-do items."
+    }
+  }
+}

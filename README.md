@@ -36,7 +36,7 @@ Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt 
 | `sensor.hausmanager_<person>_punkte` | Punkte gesamt. Attribute: `level`, `week_points`, `gems`, `gem_list`, `color`, `child`, `person_entity` |
 | `button.hausmanager_<aufgabe>` | Pro aktiver Aufgabe mit Rhythmus „Bei Bedarf“: legt die Aufgabe für heute an |
 
-Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
+Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Abhaken auf der Familienliste vergibt keine Punkte, weil offen ist, wer es war. Dafür `hausmanager.complete` mit `person` nutzen oder die Aufgabe vorher zuteilen. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
 
 ## Rhythmen
 

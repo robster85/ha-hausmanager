@@ -18,6 +18,9 @@ EVENT_TASK_UNDONE = "hausmanager_task_undone"
 FAMILY_LIST = "family"
 FAMILY_LIST_NAME = "Familie"
 
+# Einstellung unter „Konfigurieren“: neue Termine automatisch zuteilen
+CONF_AUTO_ASSIGN = "auto_assign"
+
 SERVICE_COMPLETE = "complete"
 SERVICE_UNDO = "undo"
 SERVICE_POSTPONE = "postpone"
@@ -31,6 +34,7 @@ SERVICE_SET_TASK = "set_task"
 SERVICE_REMOVE_TASK = "remove_task"
 SERVICE_IMPORT_DATA = "import_data"
 SERVICE_EXPORT_DATA = "export_data"
+SERVICE_AUTO_ASSIGN = "auto_assign"
 
 ATTR_OCCURRENCE_ID = "occurrence_id"
 ATTR_TASK_ID = "task_id"

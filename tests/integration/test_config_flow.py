@@ -79,6 +79,7 @@ async def test_options_menu_and_empty_aborts(hass: HomeAssistant) -> None:
         "task_add",
         "task_edit",
         "task_remove",
+        "settings",
     ]
     for step, reason in (
         ("person_edit", "no_persons"),
@@ -152,7 +153,7 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
         "duration": 12,
         "eligible": ["kim"],
         "max_postpone_days": 3,
-        "trigger_hint": "  Korb voll  ",
+        "trigger_hint": "  Kiste voll  ",
         "active": True,
     }
     result = await _send(hass, result, form)
@@ -163,7 +164,7 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
         12,
         3,
         ["kim"],
-        "Korb voll",
+        "Kiste voll",
     )
     await _settle(hass, freezer)
     assert "button.hausmanager_beispiel_bedarf" in _registered(hass)

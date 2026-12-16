@@ -52,6 +52,7 @@ trigger:
       selector:
         text:
 generate:
+auto_assign:
 set_person:
   fields:
     person_id:
@@ -71,6 +72,43 @@ set_person:
       selector:
         entity:
           domain: person
+    share:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: box
+    calendars:
+      selector:
+        entity:
+          domain: calendar
+          multiple: true
+    buffer:
+      selector:
+        number:
+          min: 0
+          max: 240
+          step: 5
+          unit_of_measurement: min
+          mode: box
+    load_calendar:
+      selector:
+        entity:
+          domain: calendar
+    load_keywords:
+      selector:
+        text:
+          multiple: true
+    load_share:
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 5
+          unit_of_measurement: "%"
+          mode: box
 remove_person:
   fields:
     person_id:

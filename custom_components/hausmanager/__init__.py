@@ -12,11 +12,12 @@ from typing import Any
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -29,6 +30,7 @@ from .const import (
     ATTR_TASKS,
     DOMAIN,
     SERVICE_ASSIGN,
+    SERVICE_AUTO_ASSIGN,
     SERVICE_COMPLETE,
     SERVICE_EXPORT_DATA,
     SERVICE_GENERATE,
@@ -45,7 +47,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .manager import HausmanagerError, HausmanagerManager
-from .models import RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+from .models import MAX_BUFFER, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
 
 PLATFORMS = [Platform.TODO, Platform.SENSOR, Platform.BUTTON]
 
@@ -60,6 +62,12 @@ PERSON_FIELDS = {
     vol.Optional("child"): cv.boolean,
     vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
     vol.Optional("person_entity"): vol.Any(None, cv.entity_domain("person")),
+    vol.Optional("share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+    vol.Optional("calendars"): vol.All(cv.ensure_list, [cv.entity_domain("calendar")]),
+    vol.Optional("buffer"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_BUFFER)),
+    vol.Optional("load_calendar"): vol.Any(None, cv.entity_domain("calendar")),
+    vol.Optional("load_keywords"): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional("load_share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
 }
 
 TASK_FIELDS = {
@@ -91,15 +99,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) 
     entry.runtime_data = manager
     entry.async_on_unload(manager.async_shutdown)
 
-    await manager.async_generate()
-
-    async def _midnight(_now: Any) -> None:
+    async def _generate(_: Any = None) -> None:
         await manager.async_generate()
 
-    entry.async_on_unload(async_track_time_change(hass, _midnight, hour=0, minute=0, second=5))
+    if hass.state is CoreState.running:
+        await _generate()
+    else:
+        # Beim Start erst, wenn alles geladen ist: die Zuteilung braucht die Kalender
+        entry.async_on_unload(async_at_started(hass, _generate))
+    entry.async_on_unload(async_track_time_change(hass, _generate, hour=0, minute=0, second=5))
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_remove_stale_entities(hass, entry, manager)
     return True
+
+
+async def _async_options_updated(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> None:
+    """Automatik eingeschaltet: was offen und ohne Person ist, gleich verteilen."""
+    manager = entry.runtime_data
+    if manager.auto_assign:
+        await manager.async_auto_assign()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> bool:
@@ -158,6 +177,9 @@ def _register_services(hass: HomeAssistant) -> None:
     async def generate(call: ServiceCall) -> ServiceResponse:
         return {"created": await _run(_manager(hass).async_generate())}
 
+    async def auto_assign(call: ServiceCall) -> ServiceResponse:
+        return {"assigned": await _run(_manager(hass).async_auto_assign())}
+
     async def set_person(call: ServiceCall) -> ServiceResponse:
         data = dict(call.data)
         if person_id := data.pop(ATTR_PERSON_ID, None):
@@ -200,6 +222,7 @@ def _register_services(hass: HomeAssistant) -> None:
     register(SERVICE_ASSIGN, assign, {**occ, **person})
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
     register(SERVICE_GENERATE, generate, {}, optional)
+    register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)
     register(SERVICE_SET_PERSON, set_person, {vol.Optional(ATTR_PERSON_ID): cv.string, **PERSON_FIELDS}, optional)
     register(SERVICE_REMOVE_PERSON, remove_person, {vol.Required(ATTR_PERSON_ID): cv.string})
     register(SERVICE_SET_TASK, set_task, {vol.Optional(ATTR_TASK_ID): cv.string, **TASK_FIELDS}, optional)

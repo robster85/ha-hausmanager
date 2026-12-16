@@ -20,11 +20,12 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import DOMAIN
+from .const import CONF_AUTO_ASSIGN, DOMAIN
 from .manager import HausmanagerError, HausmanagerManager
 from .models import (
     DEFAULT_CATEGORY,
     DEFAULT_COLOR,
+    MAX_BUFFER,
     RHYTHMS,
     TIMES_OF_DAY,
     WEEK_PARITIES,
@@ -34,7 +35,7 @@ from .models import (
     Task,
 )
 
-MENU = ["person_add", "person_edit", "person_remove", "task_add", "task_edit", "task_remove"]
+MENU = ["person_add", "person_edit", "person_remove", "task_add", "task_edit", "task_remove", "settings"]
 
 
 class HausmanagerConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -110,7 +111,29 @@ def _person_schema(current: Person | None) -> vol.Schema:
             vol.Optional(
                 "person_entity", description=_suggest(current.person_entity if current else None)
             ): sel.EntitySelector(sel.EntitySelectorConfig(domain="person")),
+            vol.Required("share", default=current.share if current else 100): _percent(),
+            vol.Optional("calendars", description=_suggest(current.calendars if current else None)): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="calendar", multiple=True)
+            ),
+            vol.Required("buffer", default=current.buffer if current else 0): sel.NumberSelector(
+                sel.NumberSelectorConfig(
+                    min=0, max=MAX_BUFFER, step=5, unit_of_measurement="min", mode=sel.NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                "load_calendar", description=_suggest(current.load_calendar if current else None)
+            ): sel.EntitySelector(sel.EntitySelectorConfig(domain="calendar")),
+            vol.Optional(
+                "load_keywords", description=_suggest(current.load_keywords if current else None)
+            ): sel.TextSelector(sel.TextSelectorConfig(multiple=True)),
+            vol.Required("load_share", default=current.load_share if current else 100): _percent(),
         }
+    )
+
+
+def _percent() -> sel.NumberSelector:
+    return sel.NumberSelector(
+        sel.NumberSelectorConfig(min=0, max=100, step=5, unit_of_measurement="%", mode=sel.NumberSelectorMode.BOX)
     )
 
 
@@ -120,6 +143,12 @@ def _person_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "child": bool(user_input.get("child", False)),
         "color": _rgb_to_hex(user_input.get("color")),
         "person_entity": user_input.get("person_entity") or None,
+        "share": int(user_input.get("share", 100)),
+        "calendars": list(user_input.get("calendars") or []),
+        "buffer": int(user_input.get("buffer", 0)),
+        "load_calendar": user_input.get("load_calendar") or None,
+        "load_keywords": [k.strip() for k in user_input.get("load_keywords") or [] if k.strip()],
+        "load_share": int(user_input.get("load_share", 100)),
     }
 
 
@@ -308,3 +337,13 @@ class HausmanagerOptionsFlow(OptionsFlow):
             await self._manager.async_remove_task(user_input["task_id"])
             return self._finish()
         return self.async_show_form(step_id="task_remove", data_schema=_pick(_task_options(self._manager), "task_id"))
+
+    # Einstellungen -----------------------------------------------------------
+
+    async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_create_entry(
+                data={**self.config_entry.options, CONF_AUTO_ASSIGN: bool(user_input[CONF_AUTO_ASSIGN])}
+            )
+        schema = vol.Schema({vol.Required(CONF_AUTO_ASSIGN, default=self._manager.auto_assign): sel.BooleanSelector()})
+        return self.async_show_form(step_id="settings", data_schema=schema)

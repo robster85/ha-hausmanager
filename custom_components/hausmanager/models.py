@@ -11,7 +11,7 @@ import calendar
 import math
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import date
+from datetime import date, datetime, time, timedelta, tzinfo
 
 # Rhythmen
 DAILY = "daily"
@@ -31,6 +31,17 @@ MONTH_INTERVALS = {MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, YEARLY: 12}
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEK_PARITIES = ("even", "odd")
 TIMES_OF_DAY = ("morning", "afternoon", "evening")
+
+# Zeitfenster der Tageszeiten (lokale Zeit). Wer darin einen Kalendertermin hat,
+# bekommt an diesem Tag keine Aufgabe dieser Tageszeit.
+TIME_WINDOWS = {
+    "morning": (time(6, 30), time(9, 0)),
+    "afternoon": (time(14, 0), time(18, 0)),
+    "evening": (time(18, 0), time(21, 0)),
+}
+# Aufgaben „bei Bedarf“: frei sein muss man in den nächsten Stunden
+ON_DEMAND_WINDOW = timedelta(hours=2)
+MAX_BUFFER = 240  # Minuten
 
 # Status eines fälligen Termins
 OPEN = "open"
@@ -63,6 +74,13 @@ class Person:
     person_entity: str | None = None  # optional: verknüpfte person.*-Entität
     points: int = 0
     gems: int = 0
+    # Automatische Zuteilung
+    share: int = 100  # Anteil an der Hausarbeit in Prozent, 0 = nie automatisch
+    calendars: list[str] = field(default_factory=list)  # Termine darin = keine Zeit
+    buffer: int = 0  # Minuten vor und nach jedem Termin, z. B. für Wege
+    load_calendar: str | None = None  # Kalender für Tage mit anderem Anteil
+    load_keywords: list[str] = field(default_factory=list)  # Stichworte im Titel
+    load_share: int = 100  # Anteil in Prozent des normalen an solchen Tagen
 
     @classmethod
     def from_dict(cls, data: dict) -> Person:
@@ -117,6 +135,7 @@ class Occurrence:
     done_by: str | None = None
     done_at: str | None = None
     points: int = 0
+    manual: bool = False  # von Hand zugeteilt: die Automatik lässt ihn in Ruhe
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -152,6 +171,21 @@ def check_person(person: Person) -> None:
         raise ValueError("Die Person braucht einen Namen")
     if not _is_hex_color(person.color):
         raise ValueError("Die Farbe muss als #rrggbb angegeben werden")
+    for label, value in (("Anteil", person.share), ("Anteil an besonderen Tagen", person.load_share)):
+        if not _is_int(value) or not 0 <= value <= 100:
+            raise ValueError(f"{label} muss zwischen 0 und 100 Prozent liegen")
+    if not _is_int(person.buffer) or not 0 <= person.buffer <= MAX_BUFFER:
+        raise ValueError(f"Der Puffer muss zwischen 0 und {MAX_BUFFER} Minuten liegen")
+    if not all(isinstance(c, str) and c.startswith("calendar.") for c in person.calendars):
+        raise ValueError("Kalender müssen calendar.*-Entitäten sein")
+    if person.load_calendar is not None and not str(person.load_calendar).startswith("calendar."):
+        raise ValueError("Der Kalender für besondere Tage muss eine calendar.*-Entität sein")
+    if not all(isinstance(k, str) and k.strip() for k in person.load_keywords):
+        raise ValueError("Stichworte dürfen nicht leer sein")
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def _is_hex_color(value: str) -> bool:
@@ -253,3 +287,47 @@ def is_due(task: Task, day: date) -> bool:
 def can_postpone(task: Task, occ: Occurrence, days: int) -> bool:
     """Aufschieben ist nur bis zum Maximum der Aufgabe erlaubt."""
     return days > 0 and occ.status == OPEN and occ.postponed + days <= task.max_postpone_days
+
+
+# ------------------------------------------------------------------ Zuteilung
+
+
+def window_for(day: date, time_of_day: str | None, tz: tzinfo) -> tuple[datetime, datetime] | None:
+    """Zeitfenster einer Tageszeit an einem Tag, oder None ohne Tageszeit."""
+    if time_of_day not in TIME_WINDOWS:
+        return None
+    start, end = TIME_WINDOWS[time_of_day]
+    return datetime.combine(day, start, tz), datetime.combine(day, end, tz)
+
+
+def is_busy(events: list[tuple[datetime, datetime]], start: datetime, end: datetime, buffer_minutes: int = 0) -> bool:
+    """Ob ein Termin (mit Puffer davor und danach) das Zeitfenster berührt."""
+    pad = timedelta(minutes=buffer_minutes)
+    return any(ev_start - pad < end and ev_end + pad > start for ev_start, ev_end in events)
+
+
+def matches_keyword(text: str | None, keywords: list[str]) -> bool:
+    """Ob einer der Begriffe im Text vorkommt, ohne Groß- und Kleinschreibung."""
+    text = (text or "").casefold()
+    return any(k.strip().casefold() in text for k in keywords if k.strip())
+
+
+def pick_assignee(
+    candidates: list[str], loads: dict[str, float], shares: dict[str, float], duration: int
+) -> str | None:
+    """Wer die Aufgabe bekommt: die Person mit der kleinsten Last im Verhältnis zum Anteil.
+
+    `loads` sind die Minuten der Woche, `shares` die Anteile (0 = nie). Bei
+    Gleichstand gewinnt die geringere Last, dann die Reihenfolge der Kandidaten.
+    """
+    best: tuple[float, float, int] | None = None
+    chosen = None
+    for index, person in enumerate(candidates):
+        share = shares.get(person, 0)
+        if share <= 0:
+            continue
+        load = loads.get(person, 0)
+        key = ((load + duration) / share, load, index)
+        if best is None or key < best:
+            best, chosen = key, person
+    return chosen

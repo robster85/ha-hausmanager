@@ -20,7 +20,18 @@
           "person_remove": "Remove person",
           "task_add": "Add task",
           "task_edit": "Edit task",
-          "task_remove": "Remove task"
+          "task_remove": "Remove task",
+          "settings": "Settings"
+        }
+      },
+      "settings": {
+        "title": "Settings",
+        "description": "",
+        "data": {
+          "auto_assign": "Assign automatically"
+        },
+        "data_description": {
+          "auto_assign": "New to-do items go to whoever is eligible, has time and has done the least this week relative to their share. Manually assigned items stay as they are."
         }
       },
       "person_add": {
@@ -30,12 +41,24 @@
           "name": "Name",
           "child": "Child",
           "color": "Color",
-          "person_entity": "Home Assistant person"
+          "person_entity": "Home Assistant person",
+          "share": "Share of the housework",
+          "calendars": "Calendars",
+          "buffer": "Buffer around appointments",
+          "load_calendar": "Calendar for special days",
+          "load_keywords": "Keywords",
+          "load_share": "Share on special days"
         },
         "data_description": {
           "child": "Children can later get their own quotas and rewards.",
           "color": "Used for the person's list and effects on the dashboard.",
-          "person_entity": "Optional, e.g. for the picture on the dashboard."
+          "person_entity": "Optional, e.g. for the picture on the dashboard.",
+          "share": "For automatic assignment. 0 % means never assigned automatically.",
+          "calendars": "Anyone with an appointment here at a task's time of day doesn't get it that day. All-day events don't count.",
+          "buffer": "Minutes before and after each appointment, e.g. for travel.",
+          "load_calendar": "Optional. On days with an event whose title contains one of the keywords, the share on special days applies.",
+          "load_keywords": "Case doesn't matter.",
+          "load_share": "Percent of the normal share, e.g. 50 % means half as much."
         }
       },
       "person_edit": {
@@ -52,12 +75,24 @@
           "name": "Name",
           "child": "Child",
           "color": "Color",
-          "person_entity": "Home Assistant person"
+          "person_entity": "Home Assistant person",
+          "share": "Share of the housework",
+          "calendars": "Calendars",
+          "buffer": "Buffer around appointments",
+          "load_calendar": "Calendar for special days",
+          "load_keywords": "Keywords",
+          "load_share": "Share on special days"
         },
         "data_description": {
           "child": "Children can later get their own quotas and rewards.",
           "color": "Used for the person's list and effects on the dashboard.",
-          "person_entity": "Optional, e.g. for the picture on the dashboard."
+          "person_entity": "Optional, e.g. for the picture on the dashboard.",
+          "share": "For automatic assignment. 0 % means never assigned automatically.",
+          "calendars": "Anyone with an appointment here at a task's time of day doesn't get it that day. All-day events don't count.",
+          "buffer": "Minutes before and after each appointment, e.g. for travel.",
+          "load_calendar": "Optional. On days with an event whose title contains one of the keywords, the share on special days applies.",
+          "load_keywords": "Case doesn't matter.",
+          "load_share": "Percent of the normal share, e.g. 50 % means half as much."
         }
       },
       "person_remove": {
@@ -240,7 +275,7 @@
     },
     "assign": {
       "name": "Assign",
-      "description": "Assigns a to-do item to a person. Without a person: family list.",
+      "description": "Assigns a to-do item to a person, without a person to the family list. Automatic assignment leaves it alone afterwards.",
       "fields": {
         "occurrence_id": {
           "name": "To-do item",
@@ -293,6 +328,30 @@
         "person_entity": {
           "name": "Home Assistant person",
           "description": "Optional, e.g. for the picture on the dashboard."
+        },
+        "share": {
+          "name": "Share of the housework",
+          "description": "For automatic assignment. 0 % means never assigned automatically."
+        },
+        "calendars": {
+          "name": "Calendars",
+          "description": "Anyone with an appointment here at a task's time of day doesn't get it that day. All-day events don't count."
+        },
+        "buffer": {
+          "name": "Buffer around appointments",
+          "description": "Minutes before and after each appointment, e.g. for travel."
+        },
+        "load_calendar": {
+          "name": "Calendar for special days",
+          "description": "Optional. On days with an event whose title contains one of the keywords, the share on special days applies."
+        },
+        "load_keywords": {
+          "name": "Keywords",
+          "description": "Case doesn't matter."
+        },
+        "load_share": {
+          "name": "Share on special days",
+          "description": "Percent of the normal share, e.g. 50 % means half as much."
         }
       }
     },
@@ -320,7 +379,7 @@
         },
         "category": {
           "name": "Category",
-          "description": "For grouping, e.g. kitchen."
+          "description": "For grouping, e.g. pets."
         },
         "rhythm": {
           "name": "Rhythm",
@@ -391,6 +450,10 @@
           "description": "List of tasks with the fields of Set task; id instead of task_id."
         }
       }
+    },
+    "auto_assign": {
+      "name": "Assign automatically",
+      "description": "Assigns open to-do items without a person now, even if automatic assignment is off. Manually assigned items stay. Returns the number."
     },
     "export_data": {
       "name": "Export",

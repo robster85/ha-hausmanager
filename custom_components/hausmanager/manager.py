@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_AUTO_ASSIGN,
     EVENT_TASK_COMPLETED,
     EVENT_TASK_UNDONE,
     FAMILY_LIST,
@@ -27,7 +31,9 @@ from .const import (
 from .models import (
     DONE,
     GEM_EVERY,
+    MAX_BUFFER,
     ON_DEMAND,
+    ON_DEMAND_WINDOW,
     OPEN,
     SKIPPED,
     Occurrence,
@@ -37,15 +43,31 @@ from .models import (
     check_person,
     check_task,
     gem_name,
+    is_busy,
     is_due,
     level_for,
+    matches_keyword,
     milestones,
+    pick_assignee,
     weekday_index,
+    window_for,
 )
 
 _LOGGER = logging.getLogger(__name__)
 
-PERSON_FIELDS = {"id", "name", "child", "color", "person_entity"}
+PERSON_FIELDS = {
+    "id",
+    "name",
+    "child",
+    "color",
+    "person_entity",
+    "share",
+    "calendars",
+    "buffer",
+    "load_calendar",
+    "load_keywords",
+    "load_share",
+}
 TASK_FIELDS = {
     "id",
     "name",
@@ -93,6 +115,8 @@ class HausmanagerManager:
         self._listeners: list[Callable[[], None]] = []
         self._entity_signature: tuple = ()
         self._reload_unsub: CALLBACK_TYPE | None = None
+        # Zuteilungen nacheinander, weil dazwischen Kalender gelesen werden
+        self._assign_lock = asyncio.Lock()
 
     # ---------------------------------------------------------------- Speicher
 
@@ -264,6 +288,7 @@ class HausmanagerManager:
         for occ in self.occurrences.values():
             if occ.assignee == person_id and occ.status == OPEN:
                 occ.assignee = None
+                occ.manual = False
         for task in self.tasks.values():
             if person_id in task.eligible:
                 task.eligible = [p for p in task.eligible if p != person_id]
@@ -344,6 +369,8 @@ class HausmanagerManager:
                 created += 1
         self._prune(day)
         await self._commit()
+        if self.auto_assign:
+            await self.async_auto_assign(day)
         return created
 
     def _prune(self, day: date) -> None:
@@ -364,8 +391,18 @@ class HausmanagerManager:
             task_id=task.id,
             due=self.today().isoformat(),
             assignee=person_id if person_id is not None else self._initial_assignee(task),
+            manual=person_id is not None,
         )
+        # Sofort eintragen, damit ein zweiter Druck auf den Knopf keinen zweiten Termin anlegt
         self.occurrences[occ.id] = occ
+        if occ.assignee is None and self.auto_assign and self.persons:
+            async with self._assign_lock:
+                # Frei sein muss man in den nächsten Stunden
+                now = dt_util.now()
+                window = (now, now + ON_DEMAND_WINDOW)
+                busy, shares = await self._async_assign_context(now.date(), *window)
+                if self._assignable(occ):
+                    occ.assignee = self._choose(task, self._week_loads(now.date()), shares, busy, window)
         await self._commit()
         return occ
 
@@ -448,7 +485,159 @@ class HausmanagerManager:
         await self._commit()
 
     async def async_assign(self, occ_id: str, person_id: str | None) -> None:
+        """Von Hand zuteilen (None = Familienliste). Die Automatik ändert das nicht mehr."""
         self._check_person(person_id)
         occ = self.get_occurrence(occ_id)
         occ.assignee = person_id
+        occ.manual = True
         await self._commit()
+
+    # --------------------------------------------------------------- Zuteilung
+
+    @property
+    def auto_assign(self) -> bool:
+        """Ob neue Termine automatisch zugeteilt werden (Einstellung unter „Konfigurieren“)."""
+        return bool(self.entry.options.get(CONF_AUTO_ASSIGN, False))
+
+    async def async_auto_assign(self, day: date | None = None) -> int:
+        """Offene Termine ohne Person verteilen. Von Hand Zugeteiltes bleibt, wie es ist."""
+        day = day or self.today()
+        if not self.persons or not self._pending(day):
+            return 0
+        async with self._assign_lock:
+            tz = dt_util.get_default_time_zone()
+            day_start = datetime.combine(day, time(), tz)
+            busy, shares = await self._async_assign_context(day, day_start, day_start + timedelta(days=1))
+            # Erst nach dem Lesen der Kalender auswählen: inzwischen kann sich etwas geändert haben
+            loads = self._week_loads(day)
+            assigned = 0
+            # Lange Aufgaben zuerst, damit sich die Last gleichmäßig verteilt
+            for occ in sorted(self._pending(day), key=lambda o: (-self.tasks[o.task_id].duration, o.due, o.task_id)):
+                task = self.tasks[occ.task_id]
+                person = self._choose(task, loads, shares, busy, window_for(day, task.time_of_day, tz))
+                if person:
+                    occ.assignee = person
+                    loads[person] += task.duration
+                    assigned += 1
+            if assigned:
+                await self._commit()
+            return assigned
+
+    def _assignable(self, occ: Occurrence) -> bool:
+        """Offen, ohne Person, nicht von Hand zugeteilt und die Aufgabe gibt es noch."""
+        return occ.status == OPEN and occ.assignee is None and not occ.manual and occ.task_id in self.tasks
+
+    def _pending(self, day: date) -> list[Occurrence]:
+        return [o for o in self.occurrences.values() if self._assignable(o) and o.due <= day.isoformat()]
+
+    def _choose(
+        self,
+        task: Task,
+        loads: dict[str, float],
+        shares: dict[str, float],
+        busy: dict[str, list[tuple[datetime, datetime]]],
+        window: tuple[datetime, datetime] | None,
+    ) -> str | None:
+        candidates = [p for p in (task.eligible or list(self.persons)) if p in self.persons]
+        if window is not None:
+            candidates = [p for p in candidates if not is_busy(busy.get(p, []), *window, self.persons[p].buffer)]
+        return pick_assignee(candidates, loads, shares, task.duration)
+
+    def _week_loads(self, day: date) -> dict[str, float]:
+        """Minuten pro Person in der Woche von `day`: offen Zugeteiltes plus Erledigtes."""
+        monday = day - timedelta(days=day.weekday())
+        first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+        loads = dict.fromkeys(self.persons, 0.0)
+        for occ in self.occurrences.values():
+            task = self.tasks.get(occ.task_id)
+            if task is None:
+                continue
+            if occ.status == OPEN and occ.assignee in loads and occ.due <= last:
+                loads[occ.assignee] += task.duration
+            elif occ.status == DONE and occ.done_by in loads and first <= (occ.done_at or "")[:10] <= last:
+                loads[occ.done_by] += task.duration
+        return loads
+
+    async def _async_assign_context(
+        self, day: date, start: datetime, end: datetime
+    ) -> tuple[dict[str, list[tuple[datetime, datetime]]], dict[str, float]]:
+        """Termine (ohne ganztägige) und Anteile aller Personen für die Zuteilung."""
+        tz = dt_util.get_default_time_zone()
+        wanted: set[str] = set()
+        for person in self.persons.values():
+            wanted.update(person.calendars)
+            if person.load_calendar and person.load_keywords:
+                wanted.add(person.load_calendar)
+        # Etwas mehr lesen, damit auch der Puffer um Termine am Rand zählt
+        pad = timedelta(minutes=MAX_BUFFER)
+        events = await self._async_calendar_events(wanted, start - pad, end + pad)
+        day_start = datetime.combine(day, time(), tz)
+        day_end = day_start + timedelta(days=1)
+        busy: dict[str, list[tuple[datetime, datetime]]] = {}
+        shares: dict[str, float] = {}
+        for person in self.persons.values():
+            busy[person.id] = [
+                (ev_start, ev_end)
+                for calendar_id in person.calendars
+                for ev_start, ev_end, all_day, _ in _spans(events.get(calendar_id, []), tz)
+                if not all_day
+            ]
+            share = float(person.share)
+            if person.load_calendar and person.load_keywords:
+                for ev_start, ev_end, _, summary in _spans(events.get(person.load_calendar, []), tz):
+                    if ev_start < day_end and ev_end > day_start and matches_keyword(summary, person.load_keywords):
+                        share = share * person.load_share / 100
+                        break
+            shares[person.id] = share
+        return busy, shares
+
+    async def _async_calendar_events(self, entity_ids: set[str], start: datetime, end: datetime) -> dict[str, list]:
+        """Termine aus Kalendern lesen. Fehlt ein Kalender oder klappt es nicht, gilt: keine Termine."""
+        present = sorted(e for e in entity_ids if self.hass.states.get(e) is not None)
+        if not present or not self.hass.services.has_service("calendar", "get_events"):
+            return {}
+        try:
+            response = await self.hass.services.async_call(
+                "calendar",
+                "get_events",
+                {"start_date_time": start, "end_date_time": end},
+                target={"entity_id": present},
+                blocking=True,
+                return_response=True,
+            )
+        except (HomeAssistantError, vol.Invalid) as err:
+            _LOGGER.warning("Kalender konnten nicht gelesen werden: %s", err)
+            return {}
+        return {entity_id: list((data or {}).get("events") or []) for entity_id, data in (response or {}).items()}
+
+
+def _spans(events: list, tz: tzinfo) -> list[tuple[datetime, datetime, bool, str | None]]:
+    """Kalendertermine als (Beginn, Ende, ganztägig, Titel); Unlesbares wird übersprungen."""
+    result = []
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        start, start_all_day = _point(event.get("start"), tz)
+        end, _ = _point(event.get("end"), tz)
+        if start is None or end is None:
+            continue
+        result.append((start, end, start_all_day, event.get("summary")))
+    return result
+
+
+def _point(value: Any, tz: tzinfo) -> tuple[datetime | None, bool]:
+    """Zeitpunkt eines Kalenderfelds und ob es nur ein Datum ist (ganztägig)."""
+    if isinstance(value, datetime):
+        return (value if value.tzinfo else value.replace(tzinfo=tz)), False
+    if isinstance(value, date):
+        return datetime.combine(value, time(), tz), True
+    if isinstance(value, str):
+        if len(value) == 10:
+            try:
+                return datetime.combine(date.fromisoformat(value), time(), tz), True
+            except ValueError:
+                return None, False
+        parsed = dt_util.parse_datetime(value)
+        if parsed is not None:
+            return (parsed if parsed.tzinfo else parsed.replace(tzinfo=tz)), False
+    return None, False

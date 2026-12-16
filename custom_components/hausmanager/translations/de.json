@@ -20,7 +20,18 @@
           "person_remove": "Person entfernen",
           "task_add": "Aufgabe hinzufügen",
           "task_edit": "Aufgabe bearbeiten",
-          "task_remove": "Aufgabe entfernen"
+          "task_remove": "Aufgabe entfernen",
+          "settings": "Einstellungen"
+        }
+      },
+      "settings": {
+        "title": "Einstellungen",
+        "description": "",
+        "data": {
+          "auto_assign": "Automatisch zuteilen"
+        },
+        "data_description": {
+          "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt."
         }
       },
       "person_add": {
@@ -30,12 +41,24 @@
           "name": "Name",
           "child": "Kind",
           "color": "Farbe",
-          "person_entity": "Person in Home Assistant"
+          "person_entity": "Person in Home Assistant",
+          "share": "Anteil an der Hausarbeit",
+          "calendars": "Kalender",
+          "buffer": "Puffer um Termine",
+          "load_calendar": "Kalender für besondere Tage",
+          "load_keywords": "Stichworte",
+          "load_share": "Anteil an besonderen Tagen"
         },
         "data_description": {
           "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
           "color": "Für die Liste und die Effekte der Person auf dem Dashboard.",
-          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard."
+          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard.",
+          "share": "Für die automatische Zuteilung. 0 % heißt: bekommt nie automatisch etwas.",
+          "calendars": "Wer zur Tageszeit einer Aufgabe hier einen Termin hat, bekommt sie an dem Tag nicht. Ganztägige Termine zählen nicht.",
+          "buffer": "Minuten vor und nach jedem Termin, z. B. für Wege.",
+          "load_calendar": "Optional. An Tagen mit einem Termin, dessen Titel eines der Stichworte enthält, gilt der Anteil an besonderen Tagen.",
+          "load_keywords": "Groß- und Kleinschreibung egal.",
+          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
         }
       },
       "person_edit": {
@@ -52,12 +75,24 @@
           "name": "Name",
           "child": "Kind",
           "color": "Farbe",
-          "person_entity": "Person in Home Assistant"
+          "person_entity": "Person in Home Assistant",
+          "share": "Anteil an der Hausarbeit",
+          "calendars": "Kalender",
+          "buffer": "Puffer um Termine",
+          "load_calendar": "Kalender für besondere Tage",
+          "load_keywords": "Stichworte",
+          "load_share": "Anteil an besonderen Tagen"
         },
         "data_description": {
           "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
           "color": "Für die Liste und die Effekte der Person auf dem Dashboard.",
-          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard."
+          "person_entity": "Optional, z. B. für das Bild auf dem Dashboard.",
+          "share": "Für die automatische Zuteilung. 0 % heißt: bekommt nie automatisch etwas.",
+          "calendars": "Wer zur Tageszeit einer Aufgabe hier einen Termin hat, bekommt sie an dem Tag nicht. Ganztägige Termine zählen nicht.",
+          "buffer": "Minuten vor und nach jedem Termin, z. B. für Wege.",
+          "load_calendar": "Optional. An Tagen mit einem Termin, dessen Titel eines der Stichworte enthält, gilt der Anteil an besonderen Tagen.",
+          "load_keywords": "Groß- und Kleinschreibung egal.",
+          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
         }
       },
       "person_remove": {
@@ -240,7 +275,7 @@
     },
     "assign": {
       "name": "Zuteilen",
-      "description": "Teilt einen Termin einer Person zu. Ohne Person: Familienliste.",
+      "description": "Teilt einen Termin einer Person zu, ohne Person der Familienliste. Die Automatik ändert ihn danach nicht mehr.",
       "fields": {
         "occurrence_id": {
           "name": "Termin",
@@ -293,6 +328,30 @@
         "person_entity": {
           "name": "Person in Home Assistant",
           "description": "Optional, z. B. für das Bild auf dem Dashboard."
+        },
+        "share": {
+          "name": "Anteil an der Hausarbeit",
+          "description": "Für die automatische Zuteilung. 0 % heißt: bekommt nie automatisch etwas."
+        },
+        "calendars": {
+          "name": "Kalender",
+          "description": "Wer zur Tageszeit einer Aufgabe hier einen Termin hat, bekommt sie an dem Tag nicht. Ganztägige Termine zählen nicht."
+        },
+        "buffer": {
+          "name": "Puffer um Termine",
+          "description": "Minuten vor und nach jedem Termin, z. B. für Wege."
+        },
+        "load_calendar": {
+          "name": "Kalender für besondere Tage",
+          "description": "Optional. An Tagen mit einem Termin, dessen Titel eines der Stichworte enthält, gilt der Anteil an besonderen Tagen."
+        },
+        "load_keywords": {
+          "name": "Stichworte",
+          "description": "Groß- und Kleinschreibung egal."
+        },
+        "load_share": {
+          "name": "Anteil an besonderen Tagen",
+          "description": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
         }
       }
     },
@@ -320,7 +379,7 @@
         },
         "category": {
           "name": "Kategorie",
-          "description": "Zum Gruppieren, z. B. Küche."
+          "description": "Zum Gruppieren, z. B. Haustiere."
         },
         "rhythm": {
           "name": "Rhythmus",
@@ -391,6 +450,10 @@
           "description": "Liste von Aufgaben mit den Feldern von „Aufgabe anlegen oder ändern“; id statt task_id."
         }
       }
+    },
+    "auto_assign": {
+      "name": "Automatisch zuteilen",
+      "description": "Teilt offene Termine ohne Person jetzt zu, auch wenn die Automatik aus ist. Von Hand Zugeteiltes bleibt. Gibt die Anzahl zurück."
     },
     "export_data": {
       "name": "Exportieren",

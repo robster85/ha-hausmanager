@@ -6,7 +6,7 @@ importiert) nicht mitgeladen wird. Alle Daten sind erfunden.
 
 import importlib.util
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -132,3 +132,100 @@ def test_weekday_index():
 def test_roundtrip_ignores_unknown_keys():
     data = task().as_dict() | {"legacy": 1}
     assert m.Task.from_dict(data) == task()
+
+
+# ------------------------------------------------------------------ Zuteilung
+
+TZ = timezone(timedelta(hours=1))
+DAY = date(2026, 12, 16)
+
+
+def at(hour, minute=0):
+    return datetime(2026, 12, 16, hour, minute, tzinfo=TZ)
+
+
+def test_window_for_time_of_day():
+    assert m.window_for(DAY, "morning", TZ) == (at(6, 30), at(9))
+    assert m.window_for(DAY, "afternoon", TZ) == (at(14), at(18))
+    assert m.window_for(DAY, "evening", TZ) == (at(18), at(21))
+    assert m.window_for(DAY, None, TZ) is None
+
+
+def test_is_busy_with_buffer():
+    afternoon = (at(14), at(18))
+    lunch = [(at(13), at(13, 40))]
+    assert not m.is_busy(lunch, *afternoon)
+    assert not m.is_busy(lunch, *afternoon, buffer_minutes=20)
+    assert m.is_busy(lunch, *afternoon, buffer_minutes=30)
+    assert m.is_busy([(at(15), at(15, 30))], *afternoon)
+    # Ein Termin, der genau am Fensterbeginn endet, stört nicht
+    assert not m.is_busy([(at(13), at(14))], *afternoon)
+    assert not m.is_busy([], *afternoon, buffer_minutes=240)
+
+
+def test_matches_keyword_ignores_case():
+    assert m.matches_keyword("Großer Ruhetag", ["ruhetag"])
+    assert m.matches_keyword("RUHETAG", [" Ruhetag "])
+    assert not m.matches_keyword("Arbeitstag", ["Ruhetag"])
+    assert not m.matches_keyword(None, ["Ruhetag"])
+    assert not m.matches_keyword("Ruhetag", [])
+    assert not m.matches_keyword("Ruhetag", ["  "])
+
+
+def test_pick_assignee_follows_share():
+    loads = {"alex": 0.0, "kim": 0.0}
+    shares = {"alex": 100.0, "kim": 50.0}
+    picked = []
+    for _ in range(6):
+        person = m.pick_assignee(["alex", "kim"], loads, shares, 10)
+        loads[person] += 10
+        picked.append(person)
+    assert picked.count("alex") == 4 and picked.count("kim") == 2
+
+
+def test_pick_assignee_ties_and_exclusions():
+    # Gleichstand: zuerst die geringere Last, dann die Reihenfolge
+    assert m.pick_assignee(["alex", "kim"], {"alex": 10, "kim": 10}, {"alex": 100, "kim": 100}, 5) == "alex"
+    assert m.pick_assignee(["alex", "kim"], {"alex": 0, "kim": 0}, {"alex": 100, "kim": 100}, 5) == "alex"
+    # Anteil 0 heißt nie, ohne Kandidaten bleibt es offen
+    assert m.pick_assignee(["alex", "kim"], {}, {"alex": 0, "kim": 100}, 5) == "kim"
+    assert m.pick_assignee(["alex"], {}, {"alex": 0}, 5) is None
+    assert m.pick_assignee([], {}, {}, 5) is None
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"share": 120},
+        {"share": -5},
+        {"share": True},
+        {"load_share": 101},
+        {"buffer": 241},
+        {"buffer": 2.5},
+        {"calendars": ["light.lampe"]},
+        {"load_calendar": "sensor.irgendwas"},
+        {"load_keywords": ["  "]},
+    ],
+)
+def test_check_person_rejects(bad):
+    with pytest.raises(ValueError):
+        m.check_person(m.Person(id="alex", name="Alex", **bad))
+
+
+def test_person_defaults_and_old_data():
+    # Gespeicherte Daten von 0.1 kennen die neuen Felder nicht
+    person = m.Person.from_dict({"id": "alex", "name": "Alex", "points": 12})
+    assert (person.share, person.calendars, person.buffer, person.load_share) == (100, [], 0, 100)
+    assert m.Occurrence.from_dict({"task_id": "t", "due": "2026-12-16"}).manual is False
+    m.check_person(
+        m.Person(
+            id="kim",
+            name="Kim",
+            share=40,
+            calendars=["calendar.kim"],
+            buffer=40,
+            load_calendar="calendar.kim",
+            load_keywords=["Ruhetag"],
+            load_share=50,
+        )
+    )

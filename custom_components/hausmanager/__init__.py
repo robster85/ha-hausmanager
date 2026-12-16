@@ -22,6 +22,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.loader import async_get_integration
@@ -64,7 +65,8 @@ from .const import (
     STORAGE_VERSION,
 )
 from .manager import HausmanagerError, HausmanagerManager
-from .models import MAX_BUFFER, MAX_THEN_WAIT, PREFERENCES, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+from .models import PREFERENCES
+from .schema import PERSON_FIELDS, TASK_FIELDS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -73,42 +75,6 @@ PLATFORMS = [Platform.TODO, Platform.SENSOR, Platform.BUTTON]
 type HausmanagerConfigEntry = ConfigEntry[HausmanagerManager]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-
-_OPTIONAL_STR = vol.Any(None, cv.string)
-
-PERSON_FIELDS = {
-    vol.Optional("name"): cv.string,
-    vol.Optional("child"): cv.boolean,
-    vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
-    vol.Optional("person_entity"): vol.Any(None, cv.entity_domain("person")),
-    vol.Optional("share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
-    vol.Optional("calendars"): vol.All(cv.ensure_list, [cv.entity_domain("calendar")]),
-    vol.Optional("buffer"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_BUFFER)),
-    vol.Optional("load_calendar"): vol.Any(None, cv.entity_domain("calendar")),
-    vol.Optional("load_keywords"): vol.All(cv.ensure_list, [cv.string]),
-    vol.Optional("load_share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
-    vol.Optional("prefs"): {cv.string: vol.In(PREFERENCES)},
-}
-
-TASK_FIELDS = {
-    vol.Optional("name"): cv.string,
-    vol.Optional("rhythm"): vol.In(RHYTHMS),
-    vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
-    vol.Optional("category"): cv.string,
-    vol.Optional("weekday"): vol.Any(None, vol.In(WEEKDAYS), vol.All(vol.Coerce(int), vol.Range(min=0, max=6))),
-    vol.Optional("week_parity"): vol.Any(None, vol.In(WEEK_PARITIES)),
-    vol.Optional("time_of_day"): vol.Any(None, vol.In(TIMES_OF_DAY)),
-    vol.Optional("eligible"): vol.All(cv.ensure_list, [cv.string]),
-    vol.Optional("default_assignee"): _OPTIONAL_STR,
-    vol.Optional("max_postpone_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
-    vol.Optional("area"): _OPTIONAL_STR,
-    vol.Optional("trigger_hint"): _OPTIONAL_STR,
-    vol.Optional("icon"): vol.Any(None, "", cv.icon),
-    vol.Optional("start"): vol.Any(None, cv.date),
-    vol.Optional("then"): vol.All(cv.ensure_list, [cv.string]),
-    vol.Optional("then_wait"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_THEN_WAIT))),
-    vol.Optional("active"): cv.boolean,
-}
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -278,6 +244,10 @@ def _register_services(hass: HomeAssistant) -> None:
     def register(name, handler, schema: dict, response: SupportsResponse = SupportsResponse.NONE) -> None:
         hass.services.async_register(DOMAIN, name, handler, vol.Schema(schema), supports_response=response)
 
+    # Personen und Katalog pflegen dürfen nur Admins. Automationen und Skripte dürfen es immer
+    def register_admin(name, handler, schema: dict, response: SupportsResponse = SupportsResponse.NONE) -> None:
+        async_register_admin_service(hass, DOMAIN, name, handler, vol.Schema(schema), response)
+
     register(SERVICE_COMPLETE, complete, {**occ, **person})
     register(SERVICE_UNDO, undo, occ)
     register(
@@ -310,11 +280,11 @@ def _register_services(hass: HomeAssistant) -> None:
     )
     register(SERVICE_GENERATE, generate, {}, optional)
     register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)
-    register(SERVICE_SET_PERSON, set_person, {vol.Optional(ATTR_PERSON_ID): cv.string, **PERSON_FIELDS}, optional)
-    register(SERVICE_REMOVE_PERSON, remove_person, {vol.Required(ATTR_PERSON_ID): cv.string})
-    register(SERVICE_SET_TASK, set_task, {vol.Optional(ATTR_TASK_ID): cv.string, **TASK_FIELDS}, optional)
-    register(SERVICE_REMOVE_TASK, remove_task, {vol.Required(ATTR_TASK_ID): cv.string})
-    register(
+    register_admin(SERVICE_SET_PERSON, set_person, {vol.Optional(ATTR_PERSON_ID): cv.string, **PERSON_FIELDS}, optional)
+    register_admin(SERVICE_REMOVE_PERSON, remove_person, {vol.Required(ATTR_PERSON_ID): cv.string})
+    register_admin(SERVICE_SET_TASK, set_task, {vol.Optional(ATTR_TASK_ID): cv.string, **TASK_FIELDS}, optional)
+    register_admin(SERVICE_REMOVE_TASK, remove_task, {vol.Required(ATTR_TASK_ID): cv.string})
+    register_admin(
         SERVICE_IMPORT_DATA,
         import_data,
         {
@@ -323,4 +293,4 @@ def _register_services(hass: HomeAssistant) -> None:
         },
         optional,
     )
-    register(SERVICE_EXPORT_DATA, export_data, {}, SupportsResponse.ONLY)
+    register_admin(SERVICE_EXPORT_DATA, export_data, {}, SupportsResponse.ONLY)

@@ -13,6 +13,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_point_in_time
 from homeassistant.helpers.storage import Store
@@ -607,10 +608,22 @@ class HausmanagerManager:
         await self._commit()
         return result
 
+    async def async_create_task(self, data: dict[str, Any]) -> Task:
+        """Neue Aufgabe anlegen. Die ID entsteht aus dem Namen; eine vorhandene wird nie überschrieben."""
+        name = str(data.get("name") or "").strip()
+        task_id = slugify(name) if name else ""
+        if not task_id:
+            raise HausmanagerError("Die Aufgabe braucht einen Namen")
+        if task_id in self.tasks:
+            raise HausmanagerError(f"Eine Aufgabe mit dem Namen „{name}“ gibt es schon")
+        task, _ = await self.async_set_task({**data, "name": name, "id": task_id})
+        return task
+
     async def async_remove_task(self, task_id: str) -> None:
+        """Aufgabe löschen. Offene und wartende Termine fallen weg, Erledigtes bleibt für die Wochenpunkte."""
         self.get_task(task_id)
         del self.tasks[task_id]
-        for occ_id in [o.id for o in self.occurrences.values() if o.task_id == task_id]:
+        for occ_id in [o.id for o in self.occurrences.values() if o.task_id == task_id and o.status != DONE]:
             del self.occurrences[occ_id]
         for person in self.persons.values():
             person.prefs.pop(task_id, None)
@@ -637,6 +650,43 @@ class HausmanagerManager:
             raise
         await self._commit()
         return counts
+
+    def catalog(self) -> dict[str, Any]:
+        """Für die Pflege-Ansicht der Karte: alle Aufgaben mit ihren Einstellungen.
+
+        Personen nur mit Name und Farbe: nie Anteile, Kalender, Puffer, Stichworte oder Vorlieben.
+        """
+        after: dict[str, list[str]] = {}
+        for task in self.tasks.values():
+            for follow in task.then:
+                after.setdefault(follow, []).append(task.id)
+        counts: dict[tuple[str, str], int] = {}
+        for occ in self.occurrences.values():
+            counts[(occ.task_id, occ.status)] = counts.get((occ.task_id, occ.status), 0) + 1
+        tasks = [
+            {
+                **{key: getattr(task, key) for key in TASK_FIELDS},
+                "points": task.points,
+                "last_done": task.last_done,
+                "after": sorted(after.get(task.id, [])),
+                "open": counts.get((task.id, OPEN), 0),
+                "waiting": counts.get((task.id, WAITING), 0),
+            }
+            for task in sorted(self.tasks.values(), key=lambda t: (t.category.casefold(), t.name.casefold()))
+        ]
+        areas = sorted(
+            ({"id": area.id, "name": area.name} for area in ar.async_get(self.hass).async_list_areas()),
+            key=lambda a: a["name"].casefold(),
+        )
+        return {
+            "loaded": True,
+            "today": self.today().isoformat(),
+            "tasks": tasks,
+            "persons": [
+                {"id": p.id, "name": p.name, "color": p.color, "child": p.child} for p in self.persons.values()
+            ],
+            "areas": areas,
+        }
 
     # --------------------------------------------------------------- Vorlieben
 
@@ -1007,6 +1057,8 @@ class HausmanagerManager:
                 # Ist der Tag schon da, steht die Aufgabe ohnehin an
                 await self._undo_pull(occ)
             return
+        if occ.task_id not in self.tasks:
+            raise HausmanagerError("Die Aufgabe gibt es nicht mehr, das Abhaken bleibt")
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
             person.points = max(0, person.points - occ.points)

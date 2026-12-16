@@ -6,13 +6,14 @@
  * der Kreis hakt ab, gedrückt halten und ziehen gibt eine Aufgabe ab.
  * „Morgen“ und „Übermorgen“ zeigen eine Vorschau, aus der man Aufgaben auf
  * heute vorziehen kann. „Vorlieben“ öffnet eine Bewertungsrunde: mag ich,
- * egal oder lieber nicht, Aufgabe für Aufgabe.
+ * egal oder lieber nicht, Aufgabe für Aufgabe. „Pflege“ (nur für Admins)
+ * öffnet die Liste aller Aufgaben zum Anlegen, Ändern, Pausieren und Löschen.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.7.0";
+const CARD_VERSION = "0.8.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -235,6 +236,107 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .ptally { font-size: 13.5px; color: var(--muted); }
 .notice { padding: 16px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 
+.pf-modal { align-items: stretch; }
+.pf { position: relative; width: 100%; max-width: 1180px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--text); border-radius: 22px; overflow: hidden; overflow: clip; box-shadow: 0 24px 60px rgba(0,0,0,.28);
+  animation: hmUp .22s ease-out; container: pf / inline-size; }
+.layer.pf-open .toast-wrap { bottom: 96px; }
+.pf:focus { outline: none; }
+.pf input, .pf select { -webkit-user-select: text; user-select: text; }
+.pf-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 12px; }
+.pf-head h2 { font-size: 21px; font-weight: 700; }
+.pf-head .pill { display: inline-flex; align-items: center; gap: 6px; }
+.pf-sum { margin-top: 2px; font-size: 13px; color: var(--muted); }
+.pf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); border-top: 1px solid var(--border); }
+.pf-list-pane { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); }
+.pf-tools { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 8px; background: var(--bg); }
+.pf-tools .seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
+.pf-tools .seg-btn { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+.pf-searchbox { position: relative; display: block; color: var(--muted); }
+.pf-searchbox svg { position: absolute; left: 12px; top: 13px; pointer-events: none; }
+.pf-input, .pf-search { width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 12px; font: inherit;
+  font-size: 16px; color: var(--text); background: var(--card); box-shadow: inset 0 0 0 1px var(--border); -webkit-appearance: none; appearance: none; }
+.pf-search { padding-left: 38px; }
+select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
+.pf-input:focus, .pf-search:focus { outline: none; box-shadow: inset 0 0 0 2px #1e88e5; }
+.pf-big { font-size: 18px; font-weight: 600; }
+.pf-date { width: auto; min-width: 170px; }
+.pf-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 20px; }
+.pf-cat { padding: 12px 8px 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
+.pf-cat span { font-weight: 600; opacity: .8; }
+.pf-row { display: flex; align-items: center; gap: 2px; border-radius: 14px; }
+.pf-row.sel { background: var(--card); box-shadow: inset 0 0 0 2px #1e88e5; }
+.pf-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 7px 4px 7px 8px; border-radius: 14px; text-align: left; }
+.pf-row .ticon, .pf-then .ticon { background: var(--chip); color: var(--text); }
+.pf-row.off .ticon, .pf-row.off .pf-name { opacity: .5; }
+.pf-name { font-size: 14.5px; line-height: 1.3; font-weight: 500; }
+.pf-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: var(--track);
+  font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--text); }
+.pf-tag.off { background: var(--lateBg); color: var(--lateText); }
+.pf-switch { position: relative; width: 56px; height: 44px; flex: none; }
+.pf-switch::before { content: ""; position: absolute; left: 8px; top: 11px; width: 40px; height: 22px; border-radius: 999px; background: var(--track);
+  box-shadow: inset 0 0 0 1px var(--border); transition: background .15s; }
+.pf-switch::after { content: ""; position: absolute; left: 10px; top: 13px; width: 18px; height: 18px; border-radius: 50%; background: #fff;
+  box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
+.pf-switch[aria-checked="true"]::before { background: var(--good); box-shadow: none; }
+.pf-switch[aria-checked="true"]::after { transform: translateX(18px); }
+.pf-edit-pane { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 0; }
+.pf-ehead { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.pf-ehead h2 { font-size: 17px; }
+.pf-back { display: none; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border-radius: 12px; background: var(--chip); font-weight: 600; }
+.pf-sec { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.pf-top { display: flex; align-items: flex-end; gap: 12px; }
+.pf-iconbtn { width: 56px; height: 56px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 16px;
+  background: var(--chip); box-shadow: inset 0 0 0 1px var(--border); --mdc-icon-size: 30px; }
+.pf-field { display: flex; flex-direction: column; gap: 5px; }
+.pf-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border-radius: 999px; background: var(--chip);
+  font-size: 14px; font-weight: 600; color: var(--muted); }
+.pf-chip.on { background: var(--text); color: var(--card); }
+.pf-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.pf-inline { margin-left: 4px; }
+.pf-inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-small { flex: none; min-height: 44px; }
+.pf-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
+.pf-icon { height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--chip); --mdc-icon-size: 22px; }
+.pf-icon.on { background: var(--card); box-shadow: inset 0 0 0 2px #1e88e5; }
+.pf-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-stepper .pf-input { width: 84px; text-align: center; -moz-appearance: textfield; }
+.pf-stepper input::-webkit-inner-spin-button, .pf-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pf-next { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.4; }
+.pf-next svg { margin-top: 1px; }
+.pf-then { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
+.pf-then .ticon { width: 32px; height: 32px; --mdc-icon-size: 18px; }
+.pf-x { width: 40px; height: 40px; }
+.pf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 10px; }
+.pf-switchrow { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; }
+.pf-switchrow small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.pf-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; margin: auto -18px 0; padding: 10px 18px 14px;
+  background: var(--bg); border-top: 1px solid var(--border); }
+.pf-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pf-btns .action { flex: 0 0 auto; }
+.action.pf-primary { background: #1e88e5; color: #fff; }
+.action.pf-danger { color: var(--lateText); }
+.pf-err[hidden] { display: none; }
+.pf-err { padding: 8px 10px; border-radius: 10px; background: var(--lateBg); color: var(--lateText); font-size: 13.5px; }
+.pf-empty { margin: auto; max-width: 440px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 40px 10px; text-align: center; }
+.pf-confirm { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.pf-confirm .dialog { max-width: 460px; }
+.pf-confirm .actions .action { flex: 1 1 120px; }
+@container pf (max-width: 760px) {
+  .pf-body { grid-template-columns: minmax(0, 1fr); }
+  .pf-list-pane { border-right: 0; }
+  .pf-body.editing .pf-list-pane, .pf-body:not(.editing) .pf-edit-pane { display: none; }
+  .pf-back { display: inline-flex; }
+  .pf-edit-pane { padding: 12px 12px 0; }
+  .pf-foot { margin: auto -12px 0; padding: 10px 12px 12px; }
+  .pf-btns .grow { display: none; }
+  .pf-btns .action { flex: 1 1 130px; }
+}
+@container pf (max-width: 480px) { .pf-head .pf-new span { display: none; } .pf-head .pf-new { padding: 0 12px; } }
+
 .layer { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
 .ghost { position: fixed; z-index: 40; pointer-events: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
   min-height: 60px; box-sizing: border-box; border-radius: 14px; background: var(--card); color: var(--text);
@@ -329,6 +431,1022 @@ function reducedMotion() {
   return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
 }
 
+// ------------------------------------------------------------------ Pflege
+
+// Aufgaben pflegen: Liste links, Bearbeiten rechts (schmal: nacheinander). Nur für Admins.
+// Personen, Anteile und Kalender bleiben im Dialog „Konfigurieren“ der Integration.
+
+const RHYTHMS = [
+  ["daily", "Täglich"],
+  ["weekly", "Wöchentlich"],
+  ["biweekly", "Alle 2 Wochen"],
+  ["monthly", "Monatlich"],
+  ["quarterly", "Vierteljährlich"],
+  ["half_yearly", "Halbjährlich"],
+  ["yearly", "Jährlich"],
+  ["on_demand", "Bei Bedarf"],
+];
+const RHYTHM_LABEL = Object.fromEntries(RHYTHMS);
+const MONTHS_OF = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 };
+// Wie oft eine Aufgabe pro Woche im Schnitt anfällt, für die Summe in der Kopfzeile
+const PER_WEEK = { daily: 7, weekly: 1, biweekly: 0.5, monthly: 12 / 52, quarterly: 4 / 52, half_yearly: 2 / 52, yearly: 1 / 52 };
+const WD_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const TOD_CHOICES = [["", "Egal"], ["morning", "Morgens"], ["afternoon", "Nachmittags"], ["evening", "Abends"]];
+const PF_FILTERS = [["all", "Alle"], ["active", "Aktiv"], ["paused", "Pausiert"], ["on_demand", "Bei Bedarf"]];
+const MAX_WAIT = 7 * 24 * 60;
+const MAX_DURATION = 1440;
+const MAX_POSTPONE = 365;
+const DEFAULT_CATEGORY = "Allgemein";
+const ICON_FORMAT = /^[a-z0-9-]+:[a-z0-9-]+$/i;
+// Eine Auswahl typischer Haushaltssymbole; dazu kommen die Symbole, die schon vergeben sind
+const ICON_CHOICES = [
+  "broom", "vacuum", "spray-bottle", "bucket-outline", "washing-machine", "tumble-dryer", "hanger", "iron-outline",
+  "basket-outline", "dishwasher", "silverware-fork-knife", "pot-steam-outline", "fridge-outline", "stove",
+  "trash-can-outline", "recycle", "bottle-wine-outline", "bed-outline", "shower", "toilet", "window-closed-variant",
+  "sofa-outline", "toy-brick-outline", "flower-outline", "watering-can-outline", "leaf", "cart-outline", "paw",
+  "wrench-outline", "stairs",
+].map((name) => `mdi:${name}`);
+
+Object.assign(GLYPHS, {
+  pencil: "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
+  trash: "M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5",
+  copy: "M8 8h11v12H8zM5 16V4h11",
+  plus: "M12 5v14M5 12h14",
+  search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L20 20",
+  chain: "M10 14a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 0 0-5-5L12 7M14 10a3.5 3.5 0 0 0-5 0l-3.5 3.5a3.5 3.5 0 0 0 5 5L12 17",
+  minus: "M5 12h14",
+});
+
+// Tage als JJJJ-MM-TT, gerechnet in UTC, damit die Zeitzone des Geräts keine Rolle spielt
+const dayNum = (iso) => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 86400000;
+const isoOf = (n) => new Date(n * 86400000).toISOString().slice(0, 10);
+const weekdayOf = (iso) => (new Date(dayNum(iso) * 86400000).getUTCDay() + 6) % 7;
+
+function isoWeek(iso) {
+  const thursday = dayNum(iso) - weekdayOf(iso) + 3;
+  const year = new Date(thursday * 86400000).getUTCFullYear();
+  const jan4 = `${year}-01-04`;
+  return 1 + Math.round((thursday - (dayNum(jan4) - weekdayOf(jan4) + 3)) / 7);
+}
+
+function addMonths(iso, months) {
+  const m = +iso.slice(5, 7) - 1 + months;
+  const year = +iso.slice(0, 4) + Math.floor(m / 12);
+  const month = ((m % 12) + 12) % 12;
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return isoOf(Date.UTC(year, month, Math.min(+iso.slice(8, 10), last)) / 86400000);
+}
+
+// Wie die Integration: ob an diesem Tag ein neuer Termin entsteht
+function isDue(t, iso) {
+  if (!t.active || t.rhythm === "on_demand") return false;
+  if (t.start && iso < t.start) return false;
+  if (t.rhythm === "daily") return true;
+  const wd = weekdayOf(iso);
+  const weekday = t.weekday ?? 0;
+  if (t.rhythm === "weekly") return wd === weekday;
+  if (t.rhythm === "biweekly") return wd === weekday && (isoWeek(iso) % 2 === 0) === ((t.week_parity || "even") === "even");
+  const months = MONTHS_OF[t.rhythm];
+  if (!months) return false;
+  if (t.weekday !== null && t.weekday !== undefined && wd !== t.weekday) return false;
+  return !t.last_done || iso >= addMonths(t.last_done, months);
+}
+
+// Erster Tag ab morgen, an dem ein Termin entsteht. Heute ist schon verteilt
+function nextDue(t, today) {
+  const first = dayNum(today) + 1;
+  for (let n = first; n < first + 400; n += 1) {
+    if (isDue(t, isoOf(n))) return isoOf(n);
+  }
+  return null;
+}
+
+function span(minutes) {
+  const d = Math.floor(minutes / 1440);
+  const h = Math.floor((minutes % 1440) / 60);
+  const m = minutes % 60;
+  return [d ? `${d} ${d === 1 ? "Tag" : "Tagen"}` : "", h ? `${h} h` : "", m ? `${m} min` : ""].filter(Boolean).join(" ");
+}
+
+const waitText = (w) => (w === null || w === undefined ? "auf Auslöser" : w === 0 ? "sofort" : `nach ${span(w)}`);
+const pointsOf = (minutes) => Math.ceil(minutes / 5);
+const longDate = (iso) =>
+  new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${iso}T12:00:00`));
+const shortDate = (iso) => `${+iso.slice(8, 10)}.${+iso.slice(5, 7)}.`;
+const isInt = (n, min, max) => Number.isInteger(n) && n >= min && n <= max;
+
+class PflegeView {
+  constructor(card, slot) {
+    this.card = card;
+    this.slot = slot;
+    this.st = null;
+    this._unsub = null;
+    slot.addEventListener("click", (e) => this._onClick(e));
+    slot.addEventListener("input", (e) => this._onInput(e, false));
+    slot.addEventListener("change", (e) => this._onInput(e, true));
+    slot.addEventListener("keydown", (e) => this._onKey(e));
+  }
+
+  get isOpen() {
+    return !!this.st;
+  }
+
+  async show() {
+    if (this.st || !this.card._hass) return;
+    this.st = {
+      cat: null, error: "", filter: "all", query: "", sel: null, create: false, draft: null, base: "", seen: "",
+      busy: false, err: "", confirm: null, icons: false,
+    };
+    this._skeleton();
+    if (this.card._layer) this.card._layer.classList.add("pf-open");
+    try {
+      const unsub = await this.card._hass.connection.subscribeMessage((cat) => this._onCatalog(cat), {
+        type: "hausmanager/catalog/subscribe",
+      });
+      if (this.st) this._unsub = unsub;
+      else Promise.resolve(unsub()).catch(() => {});
+    } catch (err) {
+      if (!this.st) return;
+      this.st.error = err && err.code === "unauthorized" ? "Aufgaben pflegen dürfen nur Admins." : this.card._errorText(err);
+      this._renderList();
+    }
+  }
+
+  hide() {
+    if (this._unsub) {
+      const unsub = this._unsub;
+      this._unsub = null;
+      Promise.resolve(unsub()).catch(() => {});
+    }
+    this.st = null;
+    this.slot.innerHTML = "";
+    if (this.card._layer) this.card._layer.classList.remove("pf-open");
+  }
+
+  // ----------------------------------------------------------- Daten
+
+  _onCatalog(cat) {
+    const st = this.st;
+    if (!st) return;
+    st.cat = cat;
+    st.error = cat && cat.loaded ? "" : "Hausmanager ist gerade nicht geladen.";
+    if (st.sel && !st.create && !this._dirty()) {
+      const t = this._task(st.sel);
+      if (!t) this._clear();
+      else if (JSON.stringify(t) !== st.seen) {
+        // Nur neu zeichnen, wenn sich die Aufgabe geändert hat: sonst ginge die Tastatur zu
+        this._load(t);
+        this._renderEdit(true);
+      }
+    }
+    this._renderList();
+    if (!st.draft) this._renderEdit();
+  }
+
+  _tasks() {
+    return (this.st && this.st.cat && this.st.cat.tasks) || [];
+  }
+
+  _task(id) {
+    return this._tasks().find((t) => t.id === id) || null;
+  }
+
+  _persons() {
+    return (this.st && this.st.cat && this.st.cat.persons) || [];
+  }
+
+  _personName(id) {
+    const p = this._persons().find((x) => x.id === id);
+    return p ? p.name : id;
+  }
+
+  _today() {
+    return (this.st && this.st.cat && this.st.cat.today) || new Date().toISOString().slice(0, 10);
+  }
+
+  // Was gespeichert wird: nur die Felder, die zum Rhythmus passen
+  _payload(d) {
+    const weekly = d.rhythm === "weekly" || d.rhythm === "biweekly";
+    const monthly = d.rhythm in MONTHS_OF;
+    const then = [...(d.then || [])];
+    return {
+      name: String(d.name || "").trim(),
+      category: String(d.category || "").trim() || DEFAULT_CATEGORY,
+      icon: String(d.icon || "").trim() || null,
+      rhythm: d.rhythm,
+      weekday: weekly ? d.weekday ?? 0 : monthly ? d.weekday ?? null : null,
+      week_parity: d.rhythm === "biweekly" ? d.week_parity || "even" : null,
+      time_of_day: d.time_of_day || null,
+      start: d.rhythm === "on_demand" ? null : d.start || null,
+      max_postpone_days: d.max_postpone_days,
+      duration: d.duration,
+      eligible: [...(d.eligible || [])],
+      default_assignee: d.default_assignee || null,
+      then,
+      then_wait: then.length ? (d.then_wait ?? null) : 0,
+      area: d.area || null,
+      trigger_hint: String(d.trigger_hint || "").trim() || null,
+      active: !!d.active,
+    };
+  }
+
+  _problem(p) {
+    if (!p.name) return "Der Name fehlt.";
+    if (!isInt(p.duration, 1, MAX_DURATION)) return `Die Dauer muss zwischen 1 und ${MAX_DURATION} Minuten liegen.`;
+    if (!isInt(p.max_postpone_days, 0, MAX_POSTPONE)) return `Aufschieben geht zwischen 0 und ${MAX_POSTPONE} Tagen.`;
+    if (p.then_wait !== null && !isInt(p.then_wait, 0, MAX_WAIT)) return "Die Wartezeit darf höchstens 7 Tage sein.";
+    if (p.icon && !ICON_FORMAT.test(p.icon)) return "Das Symbol schreibt man z. B. so: mdi:broom";
+    return "";
+  }
+
+  _dirty() {
+    const st = this.st;
+    return !!(st && st.draft && JSON.stringify(this._payload(st.draft)) !== st.base);
+  }
+
+  _load(t) {
+    const st = this.st;
+    st.draft = JSON.parse(JSON.stringify({ ...t }));
+    st.base = JSON.stringify(this._payload(st.draft));
+    st.seen = JSON.stringify(t);
+    st.err = "";
+  }
+
+  _clear() {
+    Object.assign(this.st, { sel: null, create: false, draft: null, base: "", seen: "", err: "", icons: false });
+  }
+
+  // ----------------------------------------------------------- Darstellung
+
+  _skeleton() {
+    const filters = PF_FILTERS.map(([k, label]) => `<button class="seg-btn" role="tab" data-pf="filter" data-v="${k}">${label}</button>`).join("");
+    this.slot.innerHTML = `
+      <div class="modal pf-modal">
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="pf" role="dialog" aria-modal="true" aria-label="Aufgaben pflegen" tabindex="-1">
+          <header class="pf-head">
+            <div class="grow"><h2>Aufgaben pflegen</h2><div class="pf-sum" data-pf-sum></div></div>
+            <button class="pill press pf-new" data-pf="new" aria-label="Neue Aufgabe">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}<span>Neue Aufgabe</span></button>
+            <button class="round" data-pf="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
+          </header>
+          <div class="pf-body" data-pf-body>
+            <section class="pf-list-pane" aria-label="Alle Aufgaben">
+              <div class="pf-tools">
+                <label class="pf-searchbox">${glyph(GLYPHS.search, { size: 18 })}<span class="sr">Suchen</span>
+                  <input class="pf-search" type="search" placeholder="Suchen" data-pf-in="query" autocomplete="off" enterkeyhint="search"></label>
+                <div class="seg" role="tablist" aria-label="Zeigen">${filters}</div>
+              </div>
+              <div class="pf-list" data-pf-list></div>
+            </section>
+            <section class="pf-edit-pane" data-pf-edit aria-label="Bearbeiten"></section>
+          </div>
+          <div data-pf-confirm></div>
+        </div>
+      </div>`;
+    this._renderList();
+    this._renderEdit();
+    const dialog = this.slot.querySelector(".pf");
+    if (dialog) dialog.focus({ preventScroll: true });
+  }
+
+  _rhythmText(t) {
+    let text = RHYTHM_LABEL[t.rhythm] || t.rhythm;
+    const weekly = t.rhythm === "weekly" || t.rhythm === "biweekly";
+    if (weekly || (t.rhythm in MONTHS_OF && t.weekday !== null && t.weekday !== undefined)) text += `, ${WD_SHORT[t.weekday ?? 0]}`;
+    if (t.time_of_day && t.rhythm !== "on_demand") text += `, ${TIMES[t.time_of_day]}`;
+    return text;
+  }
+
+  _whoText(t) {
+    if (t.default_assignee) return this._personName(t.default_assignee);
+    if ((t.eligible || []).length) return t.eligible.map((id) => this._personName(id)).join(", ");
+    return "alle";
+  }
+
+  // Nach dem Neuzeichnen bleibt der Fokus in der Pflege, sonst ginge Escape ins Leere
+  _keepFocus(draw) {
+    const root = this.slot.getRootNode();
+    const inside = () => !!(root.activeElement && this.slot.contains(root.activeElement));
+    const had = inside();
+    draw();
+    const dialog = this.slot.querySelector(".pf");
+    if (had && !inside() && dialog) dialog.focus({ preventScroll: true });
+  }
+
+  _renderList() {
+    this._keepFocus(() => this._drawList());
+  }
+
+  _drawList() {
+    const st = this.st;
+    const list = this.slot.querySelector("[data-pf-list]");
+    if (!st || !list) return;
+    this.slot.querySelectorAll('[data-pf="filter"]').forEach((b) => {
+      const on = b.dataset.v === st.filter;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-selected", String(on));
+    });
+    const sum = this.slot.querySelector("[data-pf-sum]");
+    if (st.error || !st.cat) {
+      list.innerHTML = `<div class="notice">${esc(st.error || "Lade …")}</div>`;
+      if (sum) sum.textContent = "";
+      return;
+    }
+    const all = this._tasks();
+    const paused = all.filter((t) => !t.active).length;
+    const minutes = all.filter((t) => t.active).reduce((n, t) => n + t.duration * (PER_WEEK[t.rhythm] || 0), 0);
+    const hours = (Math.round(minutes / 30) / 2).toLocaleString("de-DE");
+    if (sum) sum.textContent = `${plural(all.length, "Aufgabe", "Aufgaben")} · ${paused} pausiert · nach Plan ≈ ${hours} h pro Woche`;
+    const q = st.query.trim().toLocaleLowerCase("de");
+    const shown = all.filter((t) => {
+      if (st.filter === "active" && !t.active) return false;
+      if (st.filter === "paused" && t.active) return false;
+      if (st.filter === "on_demand" && t.rhythm !== "on_demand") return false;
+      return !q || `${t.name} ${t.category}`.toLocaleLowerCase("de").includes(q);
+    });
+    if (!shown.length) {
+      list.innerHTML = `<div class="empty">${all.length ? "Keine Aufgabe passt." : "Noch keine Aufgaben. Leg die erste an!"}</div>`;
+      return;
+    }
+    let html = "";
+    let category = null;
+    for (const t of shown) {
+      if (t.category !== category) {
+        category = t.category;
+        const n = shown.filter((x) => x.category === category).length;
+        html += `<div class="pf-cat">${esc(category)} <span>${n}</span></div>`;
+      }
+      html += this._row(t);
+    }
+    list.innerHTML = html;
+  }
+
+  _row(t) {
+    const st = this.st;
+    const sel = st.sel === t.id && !st.create;
+    const tags = [];
+    if (!t.active) tags.push(`<span class="pf-tag off">pausiert</span>`);
+    else if (t.start && t.start > this._today()) tags.push(`<span class="pf-tag">ab ${shortDate(t.start)}</span>`);
+    if (t.then.length) tags.push(`<span class="pf-tag">${glyph(GLYPHS.chain, { size: 13, stroke: 2 })}${t.then.length}</span>`);
+    const meta = [this._rhythmText(t), `${t.duration} min`, this._whoText(t)];
+    return `
+      <div class="pf-row${sel ? " sel" : ""}${t.active ? "" : " off"}">
+        <button class="pf-pick press" data-pf="pick" data-v="${esc(t.id)}" aria-current="${sel}">
+          <span class="ticon" aria-hidden="true">${this.card._icon(t)}</span>
+          <span class="chip-text"><span class="pf-name">${esc(t.name)}</span>
+            <span class="meta">${esc(meta.join(" · "))}${tags.join("")}</span></span>
+        </button>
+        <button class="pf-switch" role="switch" aria-checked="${t.active}" data-pf="toggle" data-v="${esc(t.id)}"
+          aria-label="${esc(`${t.name}: aktiv`)}"></button>
+      </div>`;
+  }
+
+  _renderEdit(keepScroll = false) {
+    this._keepFocus(() => this._drawEdit(keepScroll));
+  }
+
+  _drawEdit(keepScroll) {
+    const st = this.st;
+    const pane = this.slot.querySelector("[data-pf-edit]");
+    const body = this.slot.querySelector("[data-pf-body]");
+    if (!st || !pane) return;
+    body.classList.toggle("editing", !!st.draft);
+    const top = pane.scrollTop;
+    st.err = "";
+    pane.innerHTML = st.draft ? this._editor() : this._emptyPane();
+    pane.scrollTop = keepScroll ? top : 0;
+    this._renderFoot();
+  }
+
+  _emptyPane() {
+    const st = this.st;
+    if (!st.cat || st.error) return "";
+    return `
+      <div class="pf-empty">
+        <span class="big-icon" style="background:var(--chip);color:var(--text)" aria-hidden="true">${glyph(GLYPHS.pencil, { size: 24 })}</span>
+        <h3>Aufgabe antippen, um sie zu ändern</h3>
+        <div class="sub">Oder eine neue anlegen. Änderungen gelten sofort. Neue Termine entstehen nach Plan ab morgen.</div>
+        <button class="action press" data-pf="new" style="flex:none">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}Neue Aufgabe</button>
+        <div class="note">Personen, Anteile und Kalender pflegst du weiter unter Einstellungen, Geräte & Dienste, Hausmanager, Konfigurieren.</div>
+      </div>`;
+  }
+
+  _chip(on, act, value, label, extra = "") {
+    return `<button class="pf-chip press${on ? " on" : ""}" aria-pressed="${on}" data-pf="${act}" data-v="${esc(value)}"${extra}>${label}</button>`;
+  }
+
+  _editor() {
+    const st = this.st;
+    const d = st.draft;
+    const t = st.create ? null : this._task(st.sel);
+    const p = this._payload(d);
+    const weekly = d.rhythm === "weekly" || d.rhythm === "biweekly";
+    const monthly = d.rhythm in MONTHS_OF;
+    const onDemand = d.rhythm === "on_demand";
+    const set = (k, v, label, on) => this._chip(on, "set", v, label, ` data-k="${k}"`);
+    const today = this._today();
+
+    const cats = [...new Set(this._tasks().map((x) => x.category))].map((c) => `<option value="${esc(c)}"></option>`).join("");
+    const rhythms = RHYTHMS.map(([k, label]) => set("rhythm", k, label, d.rhythm === k)).join("");
+    let when = "";
+    if (weekly || monthly) {
+      const days = WD_SHORT.map((label, n) => set("weekday", n, label, (weekly ? d.weekday ?? 0 : d.weekday) === n)).join("");
+      when += `<div class="pf-label">${weekly ? "Wochentag" : "Nur an einem Wochentag?"}</div>
+        <div class="pf-chips" role="group" aria-label="Wochentag">${monthly ? set("weekday", "", "Egal", d.weekday === null || d.weekday === undefined) : ""}${days}</div>`;
+    }
+    if (d.rhythm === "biweekly") {
+      const week = isoWeek(today);
+      when += `<div class="pf-label">Kalenderwoche</div>
+        <div class="pf-chips" role="group" aria-label="Kalenderwoche">${set("week_parity", "even", "Gerade", (d.week_parity || "even") === "even")}${set(
+          "week_parity",
+          "odd",
+          "Ungerade",
+          d.week_parity === "odd"
+        )}<span class="note pf-inline">Diese Woche ist KW ${week} (${week % 2 ? "ungerade" : "gerade"}).</span></div>`;
+    }
+    if (!onDemand) {
+      when += `<div class="pf-label">Tageszeit</div>
+        <div class="pf-chips" role="group" aria-label="Tageszeit">${TOD_CHOICES.map(([k, label]) => set("time_of_day", k, label, (d.time_of_day || "") === k)).join("")}</div>
+        <label class="pf-field"><span class="pf-label">Erstmals fällig ab</span>
+          <span class="pf-inline-row"><input class="pf-input pf-date" type="date" data-pf-in="start" value="${esc(d.start || "")}" min="${today}">
+          ${d.start ? `<button class="action press pf-small" data-pf="set" data-k="start" data-v="">Ohne</button>` : ""}</span></label>`;
+    }
+
+    const persons = this._persons();
+    const eligible = d.eligible || [];
+    const elig = this._chip(!eligible.length, "elig", "", "Alle") +
+      persons.map((x) => this._chip(eligible.includes(x.id), "elig", x.id, `<i style="background:${esc(x.color)}"></i>${esc(x.name)}`)).join("");
+    const fixed = this._chip(!d.default_assignee, "set", "", "Niemand fest", ' data-k="default_assignee"') +
+      persons.map((x) => this._chip(d.default_assignee === x.id, "set", x.id, `<i style="background:${esc(x.color)}"></i>${esc(x.name)}`, ' data-k="default_assignee"')).join("");
+    const whoNote = d.default_assignee
+      ? `Sie landet immer bei ${esc(this._personName(d.default_assignee))}.`
+      : "Die Automatik verteilt sie an jemanden, der infrage kommt.";
+
+    const byId = new Map(this._tasks().map((x) => [x.id, x]));
+    const after = t ? t.after.map((id) => (byId.get(id) || { name: id }).name) : [];
+    const thenRows = p.then
+      .map((id) => {
+        const x = byId.get(id) || { id, name: id };
+        return `<div class="pf-then"><span class="ticon" aria-hidden="true">${this.card._icon(x)}</span>
+          <span class="grow">${esc(x.name)}</span>
+          <button class="round pf-x" data-pf="then-del" data-v="${esc(id)}" aria-label="${esc(`${x.name} entfernen`)}">${glyph(GLYPHS.close, { size: 16, stroke: 2 })}</button></div>`;
+      })
+      .join("");
+    const options = this._tasks()
+      .filter((x) => x.id !== (t && t.id) && !p.then.includes(x.id))
+      .map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`)
+      .join("");
+    const w = p.then_wait;
+    const timed = w !== null && w > 0;
+    let wait = "";
+    if (p.then.length) {
+      wait = `<div class="pf-label">Wann sind sie dran?</div>
+        <div class="pf-chips" role="group" aria-label="Wartezeit">${this._chip(w === 0, "wait", "now", "Sofort")}${this._chip(timed, "wait", "timed", "Nach Wartezeit")}${this._chip(
+          w === null,
+          "wait",
+          "trigger",
+          "Auf Auslöser"
+        )}</div>
+        ${
+          timed
+            ? `<div class="pf-two"><label class="pf-field"><span class="pf-label">Stunden</span><input class="pf-input" type="number" inputmode="numeric" min="0" max="168" data-pf-in="wait-h" value="${Math.floor(w / 60)}"></label>
+              <label class="pf-field"><span class="pf-label">Minuten</span><input class="pf-input" type="number" inputmode="numeric" min="0" max="59" data-pf-in="wait-m" value="${w % 60}"></label></div>`
+            : ""
+        }
+        <div class="note">${
+          w === null
+            ? "Sie warten unter „Als Nächstes“, bis jemand sie dort freigibt, ihr Knopf gedrückt wird oder eine Automation sie freigibt (Aktion hausmanager.release)."
+            : w === 0
+              ? "Sie sind fällig, sobald diese Aufgabe abgehakt ist."
+              : "Bis dahin warten sie unter „Als Nächstes“ und kommen dann von selbst."
+        }</div>`;
+    }
+
+    const areas = ((st.cat && st.cat.areas) || [])
+      .map((a) => `<option value="${esc(a.id)}"${d.area === a.id ? " selected" : ""}>${esc(a.name)}</option>`)
+      .join("");
+    const stats = t
+      ? [t.last_done ? `zuletzt erledigt ${shortDate(t.last_done)}` : "noch nie erledigt", t.open ? `${t.open} offen` : "", t.waiting ? `${t.waiting} wartet` : ""]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    const title = st.create ? "Neue Aufgabe" : "Aufgabe bearbeiten";
+    const icon = p.icon || DEFAULT_ICON;
+    const used = [...new Set(this._tasks().map((x) => x.icon).filter(Boolean))];
+    const icons = [...ICON_CHOICES, ...used.filter((i) => !ICON_CHOICES.includes(i))]
+      .map((i) => `<button class="pf-icon press${i === p.icon ? " on" : ""}" data-pf="icon" data-v="${esc(i)}" aria-label="${esc(i)}"><ha-icon icon="${esc(i)}"></ha-icon></button>`)
+      .join("");
+
+    return `
+      <div class="pf-ehead">
+        <button class="pf-back press" data-pf="back">${glyph(GLYPHS.back, { size: 18, stroke: 2 })}Alle Aufgaben</button>
+        <h2 class="grow">${title}</h2>
+      </div>
+      <div class="pf-sec">
+        <div class="pf-top">
+          <button class="pf-iconbtn press" data-pf="icons" aria-expanded="${st.icons}" aria-label="Symbol ändern"><ha-icon icon="${esc(icon)}" data-pf-iconprev></ha-icon></button>
+          <label class="pf-field grow"><span class="pf-label">Name</span>
+            <input class="pf-input pf-big" data-pf-in="name" value="${esc(d.name || "")}" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
+        </div>
+        ${
+          st.icons
+            ? `<div class="pf-icons" role="group" aria-label="Symbol">${icons}</div>
+              <label class="pf-field"><span class="pf-label">Anderes Symbol (Name aus Material Design Icons)</span>
+                <input class="pf-input" data-pf-in="icon" value="${esc(d.icon || "")}" placeholder="mdi:broom" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`
+            : ""
+        }
+        <label class="pf-field"><span class="pf-label">Kategorie</span>
+          <input class="pf-input" data-pf-in="category" list="pf-cats" value="${esc(d.category || "")}" placeholder="${DEFAULT_CATEGORY}" autocomplete="off"></label>
+        <datalist id="pf-cats">${cats}</datalist>
+      </div>
+      <div class="pf-sec">
+        <h3>Wann</h3>
+        <div class="pf-label">Rhythmus</div>
+        <div class="pf-chips" role="group" aria-label="Rhythmus">${rhythms}</div>
+        ${when}
+        <div class="pf-label">Aufschieben höchstens</div>
+        <div class="pf-stepper">
+          <button class="round press" data-pf="step" data-k="max_postpone_days" data-d="-1" aria-label="Einen Tag weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
+          <input class="pf-input" type="number" inputmode="numeric" min="0" max="${MAX_POSTPONE}" data-pf-in="max_postpone_days" value="${Number.isFinite(d.max_postpone_days) ? d.max_postpone_days : ""}" aria-label="Tage">
+          <button class="round press" data-pf="step" data-k="max_postpone_days" data-d="1" aria-label="Einen Tag mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
+          <span class="sub">Tage</span>
+        </div>
+        <div class="pf-next" data-pf-next>${this._nextText(p, t)}</div>
+      </div>
+      <div class="pf-sec">
+        <h3>Wer</h3>
+        <div class="pf-label">Kommt infrage</div>
+        <div class="pf-chips" role="group" aria-label="Kommt infrage">${elig}</div>
+        <div class="pf-label">Fest zuständig</div>
+        <div class="pf-chips" role="group" aria-label="Fest zuständig">${fixed}</div>
+        <div class="note">${whoNote}</div>
+      </div>
+      <div class="pf-sec">
+        <h3>Dauer</h3>
+        <div class="pf-stepper">
+          <button class="round press" data-pf="step" data-k="duration" data-d="-5" aria-label="5 Minuten weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
+          <input class="pf-input" type="number" inputmode="numeric" min="1" max="${MAX_DURATION}" data-pf-in="duration" value="${Number.isFinite(d.duration) ? d.duration : ""}" aria-label="Minuten">
+          <button class="round press" data-pf="step" data-k="duration" data-d="5" aria-label="5 Minuten mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
+          <span class="sub" data-pf-points>${this._pointsText(p.duration)}</span>
+        </div>
+      </div>
+      <div class="pf-sec">
+        <h3>Danach</h3>
+        ${after.length ? `<div class="note">Kommt selbst nach: ${esc(after.join(", "))}</div>` : ""}
+        ${thenRows}
+        <label class="pf-field"><span class="sr">Folgeaufgabe hinzufügen</span>
+          <select class="pf-input" data-pf-in="then-add"><option value="">+ Folgeaufgabe hinzufügen …</option>${options}</select></label>
+        ${p.then.length ? wait : `<div class="note">Folgeaufgaben werden fällig, wenn diese Aufgabe abgehakt ist, z. B. der nächste Arbeitsschritt.</div>`}
+      </div>
+      <div class="pf-sec">
+        <h3>Mehr</h3>
+        <label class="pf-field"><span class="pf-label">Raum</span>
+          <select class="pf-input" data-pf-in="area"><option value="">Kein Raum</option>${areas}</select></label>
+        <label class="pf-field"><span class="pf-label">Notiz, z. B. was sie auslöst</span>
+          <input class="pf-input" data-pf-in="trigger_hint" value="${esc(d.trigger_hint || "")}" maxlength="200" autocomplete="off"></label>
+        <div class="pf-switchrow">
+          <span class="grow">Aktiv<small>Pausierte Aufgaben bekommen keine neuen Termine.</small></span>
+          <button class="pf-switch" role="switch" aria-checked="${!!d.active}" data-pf="active" aria-label="Aktiv"></button>
+        </div>
+        ${t ? `<div class="note">${esc(stats)}. ID ${esc(t.id)}: bleibt beim Umbenennen, z. B. für Automationen.</div>` : ""}
+      </div>
+      <div class="pf-foot" data-pf-foot>${this._foot()}</div>`;
+  }
+
+  _pointsText(duration) {
+    return Number.isFinite(duration) && duration >= 1 ? `min · ${plural(pointsOf(duration), "Punkt", "Punkte")}` : "min";
+  }
+
+  _nextText(p, t) {
+    const icon = glyph(GLYPHS.calendar, { size: 17 });
+    const today = this._today();
+    let text;
+    if (!p.active) text = "Pausiert: Es entstehen keine neuen Termine.";
+    else if (p.rhythm === "on_demand")
+      text = t && t.after.length ? "Kommt als Folgeaufgabe, außerdem über den Knopf oder die Kachel." : "Bei Bedarf: über die Kachel auf der Karte, den Knopf oder eine Automation.";
+    else {
+      const next = nextDue({ ...p, last_done: t ? t.last_done : null }, today);
+      const when = next && (dayNum(next) - dayNum(today) === 1 ? "morgen" : longDate(next));
+      if (!next) text = "Kein Termin im nächsten Jahr.";
+      else if (p.rhythm in MONTHS_OF && !(t && t.last_done) && !p.start)
+        text = `Nächster Termin nach Plan: ${when}, weil sie noch nie erledigt wurde. Später geht mit „Erstmals fällig ab“.`;
+      else text = `Nächster Termin nach Plan: ${when}.`;
+      if (t && t.open) text += " Gerade steht noch einer offen.";
+    }
+    return `${icon}<span>${esc(text)}</span>`;
+  }
+
+  // Die Knöpfe bleiben stehen und werden nur umgestellt: Würden sie beim Verlassen eines Feldes
+  // neu gezeichnet, ginge das Antippen von „Speichern“ ins Leere
+  _foot() {
+    const st = this.st;
+    return `<div class="pf-err" role="alert" data-pf-errbox hidden></div>
+      <div class="pf-btns">
+        ${
+          st.create
+            ? ""
+            : `<button class="action press pf-danger" data-pf="delete">${glyph(GLYPHS.trash, { size: 18 })}Löschen</button>
+              <button class="action press" data-pf="dup">${glyph(GLYPHS.copy, { size: 18 })}Duplizieren</button>`
+        }
+        <span class="grow"></span>
+        <button class="action press" data-pf="cancel">${st.create ? "Abbrechen" : "Verwerfen"}</button>
+        <button class="action press pf-primary" data-pf="save">${st.create ? "Anlegen" : "Speichern"}</button>
+      </div>`;
+  }
+
+  _renderFoot() {
+    const st = this.st;
+    const foot = this.slot.querySelector("[data-pf-foot]");
+    if (!foot || !st || !st.draft) return;
+    const problem = this._problem(this._payload(st.draft));
+    const dirty = this._dirty();
+    const msg = st.err || (dirty ? problem : "");
+    const box = foot.querySelector("[data-pf-errbox]");
+    box.textContent = msg;
+    box.hidden = !msg;
+    foot.querySelector('[data-pf="cancel"]').disabled = !(dirty || st.create);
+    const save = foot.querySelector('[data-pf="save"]');
+    save.disabled = !(dirty && !problem && !st.busy);
+    save.textContent = st.busy ? "Speichere …" : st.create ? "Anlegen" : "Speichern";
+  }
+
+  _renderConfirm() {
+    const st = this.st;
+    const box = this.slot.querySelector("[data-pf-confirm]");
+    if (!st || !box) return;
+    const c = st.confirm;
+    if (!c) {
+      box.innerHTML = "";
+      return;
+    }
+    let head;
+    let text;
+    let buttons;
+    if (c.kind === "discard") {
+      head = "Änderungen verwerfen?";
+      text = "Was du hier geändert hast, ist noch nicht gespeichert.";
+      buttons = `<button class="action press" data-pf="confirm-no">Weiter bearbeiten</button>
+        <button class="action press pf-danger" data-pf="confirm-discard">Verwerfen</button>`;
+    } else {
+      const t = this._task(st.sel);
+      if (!t) return;
+      const by = t.after.map((id) => (this._task(id) || { name: id }).name);
+      head = `„${t.name}“ löschen?`;
+      text = `Offene Termine fallen weg. Erledigtes und Punkte bleiben.${
+        by.length ? ` Sie fällt auch als Folgeaufgabe aus „${by.join("“, „")}“.` : ""
+      }${t.rhythm === "on_demand" ? " Ihr Knopf verschwindet." : ""} Soll sie nur eine Zeit lang nicht anfallen, ist Pausieren besser.`;
+      buttons = `<button class="action press" data-pf="confirm-no">Abbrechen</button>
+        ${t.active ? `<button class="action press" data-pf="confirm-pause">Pausieren</button>` : ""}
+        <button class="action press pf-danger" data-pf="confirm-delete">${glyph(GLYPHS.trash, { size: 18 })}Löschen</button>`;
+    }
+    box.innerHTML = `
+      <div class="pf-confirm">
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="dialog" role="alertdialog" aria-modal="true" aria-label="${esc(head)}" tabindex="-1">
+          <h2>${esc(head)}</h2>
+          <div class="done-text">${esc(text)}</div>
+          <div class="actions">${buttons}</div>
+        </div>
+      </div>`;
+    const dialog = box.querySelector(".dialog");
+    if (dialog) dialog.focus({ preventScroll: true });
+  }
+
+  // ----------------------------------------------------------- Bedienung
+
+  _onKey(e) {
+    if (e.key !== "Escape" || !this.st) return;
+    e.stopPropagation();
+    const st = this.st;
+    if (st.confirm) {
+      st.confirm = null;
+      this._renderConfirm();
+    } else if (st.draft) this._leave(() => this._deselect());
+    else this._leave(() => this.hide());
+  }
+
+  // Erst nachfragen, wenn ungespeicherte Änderungen verloren gingen
+  _leave(next) {
+    if (this._dirty()) {
+      this.st.confirm = { kind: "discard", next };
+      this._renderConfirm();
+    } else next();
+  }
+
+  _onClick(e) {
+    const el = e.target.closest("[data-pf]");
+    const st = this.st;
+    if (!el || !st) return;
+    const v = el.dataset.v;
+    const d = st.draft;
+    switch (el.dataset.pf) {
+      case "close":
+        this._leave(() => this.hide());
+        break;
+      case "new":
+        this._leave(() => this._new());
+        break;
+      case "pick":
+        if (v !== st.sel || st.create) this._leave(() => this._pick(v));
+        break;
+      case "back":
+        this._leave(() => this._deselect());
+        break;
+      case "filter":
+        st.filter = v;
+        this._renderList();
+        break;
+      case "toggle":
+        this._toggle(v);
+        break;
+      case "set":
+        this._set(el.dataset.k, v);
+        break;
+      case "elig":
+        if (!d) return;
+        d.eligible = !v ? [] : d.eligible.includes(v) ? d.eligible.filter((x) => x !== v) : [...d.eligible, v];
+        this._renderEdit(true);
+        break;
+      case "icons":
+        st.icons = !st.icons;
+        this._renderEdit(true);
+        break;
+      case "icon":
+        if (!d) return;
+        d.icon = v;
+        this._renderEdit(true);
+        break;
+      case "step":
+        this._step(el.dataset.k, Number(el.dataset.d));
+        break;
+      case "then-del":
+        if (!d) return;
+        d.then = d.then.filter((x) => x !== v);
+        this._renderEdit(true);
+        break;
+      case "wait":
+        if (!d) return;
+        d.then_wait = v === "now" ? 0 : v === "trigger" ? null : d.then_wait > 0 ? d.then_wait : 60;
+        this._renderEdit(true);
+        break;
+      case "active":
+        if (!d) return;
+        d.active = !d.active;
+        this._renderEdit(true);
+        break;
+      case "save":
+        this._save();
+        break;
+      case "cancel":
+        if (st.create) this._deselect();
+        else {
+          const t = this._task(st.sel);
+          if (t) this._load(t);
+          this._renderEdit(true);
+        }
+        break;
+      case "dup":
+        this._leave(() => this._duplicate());
+        break;
+      case "delete":
+        st.confirm = { kind: "delete" };
+        this._renderConfirm();
+        break;
+      case "confirm-no":
+        st.confirm = null;
+        this._renderConfirm();
+        break;
+      case "confirm-discard": {
+        const next = st.confirm && st.confirm.next;
+        st.confirm = null;
+        st.draft = null;
+        this._renderConfirm();
+        if (next) next();
+        break;
+      }
+      case "confirm-pause":
+        st.confirm = null;
+        this._renderConfirm();
+        this._toggle(st.sel, false);
+        break;
+      case "confirm-delete":
+        this._remove();
+        break;
+      default:
+        break;
+    }
+  }
+
+  _onInput(e, changed) {
+    const el = e.target.closest("[data-pf-in]");
+    const st = this.st;
+    if (!el || !st) return;
+    const k = el.dataset.pfIn;
+    if (k === "query") {
+      st.query = el.value;
+      this._renderList();
+      return;
+    }
+    const d = st.draft;
+    if (!d) return;
+    st.err = "";
+    const num = (value) => (value === "" ? NaN : Number(value));
+    switch (k) {
+      case "name":
+      case "category":
+      case "trigger_hint":
+        d[k] = el.value;
+        break;
+      case "icon": {
+        d.icon = el.value;
+        const prev = this.slot.querySelector("[data-pf-iconprev]");
+        const icon = el.value.trim();
+        if (prev && (!icon || ICON_FORMAT.test(icon))) prev.setAttribute("icon", icon || DEFAULT_ICON);
+        break;
+      }
+      case "duration":
+        d.duration = num(el.value);
+        this._updatePoints();
+        break;
+      case "max_postpone_days":
+        d.max_postpone_days = num(el.value);
+        break;
+      case "start":
+        d.start = el.value || null;
+        this._updateNext();
+        break;
+      case "area":
+        d.area = el.value || null;
+        break;
+      case "then-add":
+        if (!changed || !el.value) return;
+        d.then = [...d.then, el.value];
+        this._renderEdit(true);
+        return;
+      case "wait-h":
+      case "wait-m": {
+        const h = num((this.slot.querySelector('[data-pf-in="wait-h"]') || {}).value || "0");
+        const m = num((this.slot.querySelector('[data-pf-in="wait-m"]') || {}).value || "0");
+        d.then_wait = Math.round(h * 60 + m);
+        break;
+      }
+      default:
+        return;
+    }
+    this._renderFoot();
+  }
+
+  _updatePoints() {
+    const el = this.slot.querySelector("[data-pf-points]");
+    if (el && this.st.draft) el.textContent = this._pointsText(this.st.draft.duration);
+  }
+
+  _updateNext() {
+    const el = this.slot.querySelector("[data-pf-next]");
+    const st = this.st;
+    if (el && st.draft) el.innerHTML = this._nextText(this._payload(st.draft), st.create ? null : this._task(st.sel));
+  }
+
+  _set(k, v) {
+    const d = this.st.draft;
+    if (!d) return;
+    if (k === "weekday") d.weekday = v === "" ? null : Number(v);
+    else if (k === "rhythm") {
+      d.rhythm = v;
+      if ((v === "weekly" || v === "biweekly") && (d.weekday === null || d.weekday === undefined)) d.weekday = 0;
+    } else d[k] = v || null;
+    this._renderEdit(true);
+  }
+
+  _step(k, delta) {
+    const d = this.st.draft;
+    if (!d) return;
+    const [min, max] = k === "duration" ? [1, MAX_DURATION] : [0, MAX_POSTPONE];
+    const now = Number.isFinite(d[k]) ? d[k] : min;
+    d[k] = Math.max(min, Math.min(max, now + delta));
+    const input = this.slot.querySelector(`[data-pf-in="${k}"]`);
+    if (input) input.value = d[k];
+    if (k === "duration") this._updatePoints();
+    this._renderFoot();
+  }
+
+  _pick(id) {
+    const t = this._task(id);
+    if (!t) return;
+    this._clear();
+    this.st.sel = id;
+    this._load(t);
+    this._renderList();
+    this._renderEdit();
+  }
+
+  _deselect() {
+    this._clear();
+    this._renderList();
+    this._renderEdit();
+  }
+
+  _new(from = null) {
+    const st = this.st;
+    this._clear();
+    st.create = true;
+    const empty = {
+      name: "", category: DEFAULT_CATEGORY, icon: null, rhythm: "weekly", weekday: null, week_parity: null, time_of_day: null,
+      start: null, max_postpone_days: 3, duration: 10, eligible: [], default_assignee: null, then: [], then_wait: 0,
+      area: null, trigger_hint: null, active: true,
+    };
+    st.draft = from ? { ...JSON.parse(JSON.stringify(from)), name: `${from.name} (Kopie)` } : empty;
+    // Unverändert neu: ohne Rückfrage wieder weg. Eine Kopie gilt gleich als Änderung
+    st.base = from ? "" : JSON.stringify(this._payload(empty));
+    this._renderList();
+    this._renderEdit();
+    const name = this.slot.querySelector('[data-pf-in="name"]');
+    if (name && !from) name.focus({ preventScroll: true });
+  }
+
+  // Kopie der gespeicherten Fassung; ungespeicherte Änderungen fragt _leave vorher ab
+  _duplicate() {
+    const t = this._task(this.st.sel);
+    if (t) this._new(this._payload(t));
+  }
+
+  async _save() {
+    const st = this.st;
+    if (!st || !st.draft || st.busy) return;
+    const p = this._payload(st.draft);
+    if (this._problem(p) || !this._dirty()) return;
+    const hass = this.card._hass;
+    const before = st.create ? null : this._task(st.sel);
+    st.busy = true;
+    st.err = "";
+    this._renderFoot();
+    let res;
+    try {
+      res = await hass.callWS({ type: "hausmanager/task/save", ...(before ? { task_id: before.id } : {}), task: p });
+    } catch (err) {
+      if (!this.st) return;
+      st.busy = false;
+      st.err = this.card._errorText(err);
+      this._renderFoot();
+      return;
+    }
+    if (!this.st) return;
+    Object.assign(st, { busy: false, create: false, sel: res.task_id, base: JSON.stringify(p), seen: "", icons: false });
+    if (res.created) {
+      this.card._toast(`„${p.name}“ angelegt`, () => hass.callWS({ type: "hausmanager/task/remove", task_id: res.task_id }));
+    } else {
+      const old = this._payload(before);
+      this.card._toast(`„${p.name}“ gespeichert`, () => hass.callWS({ type: "hausmanager/task/save", task_id: res.task_id, task: old }));
+    }
+    const t = this._task(res.task_id);
+    if (t && !res.created) st.seen = JSON.stringify(t);
+    this._renderList();
+    this._renderEdit(true);
+  }
+
+  async _toggle(id, value = null) {
+    const t = this._task(id);
+    if (!t) return;
+    const next = value === null ? !t.active : value;
+    const st = this.st;
+    // Ist die Aufgabe gerade offen im Formular, zieht der Schalter dort mit
+    if (st.draft && st.sel === id && !st.create) {
+      const base = JSON.parse(st.base);
+      base.active = next;
+      st.base = JSON.stringify(base);
+      st.draft.active = next;
+      this._renderEdit(true);
+    }
+    const hass = this.card._hass;
+    try {
+      await hass.callWS({ type: "hausmanager/task/save", task_id: id, task: { active: next } });
+    } catch (err) {
+      this.card._toast(this.card._errorText(err));
+      return;
+    }
+    this.card._toast(`„${t.name}“ ${next ? "ist wieder aktiv" : "pausiert"}`, () =>
+      hass.callWS({ type: "hausmanager/task/save", task_id: id, task: { active: !next } })
+    );
+  }
+
+  async _remove() {
+    const st = this.st;
+    const t = st && this._task(st.sel);
+    st.confirm = null;
+    this._renderConfirm();
+    if (!t) return;
+    try {
+      await this.card._hass.callWS({ type: "hausmanager/task/remove", task_id: t.id });
+    } catch (err) {
+      this.card._toast(this.card._errorText(err));
+      return;
+    }
+    if (!this.st) return;
+    this.card._toast(`„${t.name}“ gelöscht`);
+    this._deselect();
+  }
+}
+
 // ------------------------------------------------------------------ Karte
 
 class HausmanagerCard extends HTMLElement {
@@ -417,6 +1535,8 @@ class HausmanagerCard extends HTMLElement {
     if (this._raf) cancelAnimationFrame(this._raf);
     this._raf = null;
     this._parts = [];
+    if (this._pflege) this._pflege.hide();
+    this._pflege = null;
     if (this._layerHost) this._layerHost.remove();
     this._layerHost = null;
     this._layer = null;
@@ -565,7 +1685,7 @@ class HausmanagerCard extends HTMLElement {
     const host = document.createElement("div");
     host.setAttribute("data-hausmanager-layer", "");
     const shadow = host.attachShadow({ mode: "open" });
-    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="prefs"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
+    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="prefs"></div><div data-slot="pflege"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
     document.body.appendChild(host);
     this._layerHost = host;
     this._layer = shadow.querySelector(".layer");
@@ -574,11 +1694,17 @@ class HausmanagerCard extends HTMLElement {
     shadow.querySelectorAll("[data-slot]").forEach((el) => {
       this._slots[el.dataset.slot] = el;
     });
+    this._pflege = new PflegeView(this, this._slots.pflege);
     this._layer.addEventListener("click", (e) => this._onClick(e));
     this._layer.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this._closeOverlays();
     });
     this._applyTheme();
+  }
+
+  // Pflege nur für Admins; mit „pflege: false“ lässt sich der Knopf ausblenden, z. B. auf einem Familien-Tablet
+  _canMaintain() {
+    return this._config.pflege !== false && !!(this._hass && this._hass.user && this._hass.user.is_admin);
   }
 
   _renderAll() {
@@ -630,6 +1756,7 @@ class HausmanagerCard extends HTMLElement {
           <div class="pills">
             <button class="pill press" data-act="prefs">Vorlieben</button>
             <button class="pill press" data-act="rules">Punkte-Regeln</button>
+            ${this._canMaintain() ? `<button class="pill press" data-act="pflege">Pflege</button>` : ""}
           </div>
         </div>
       </header>
@@ -1419,6 +2546,14 @@ class HausmanagerCard extends HTMLElement {
         break;
       case "prefs":
         this._openPrefs();
+        break;
+      case "pflege":
+        if (!this._canMaintain() || !this._pflege) return;
+        clearTimeout(this._toastTimer);
+        this._ui.toast = null;
+        this._renderToast();
+        this._closeOverlays();
+        this._pflege.show();
         break;
       case "prefs-person":
         this._prefsPerson(el.dataset.person);

@@ -3,8 +3,11 @@
 Die Karte abonniert die Anzeigedaten und bekommt nach jeder Änderung den neuen
 Stand. Abhaken läuft ebenfalls hierüber, damit die Karte die Effekte (Stern,
 Bonusstern, Edelstein, Level) direkt als Antwort bekommt. Die Vorlieben holt
-die Karte nur, wenn die Bewertungsrunde offen ist. Alle Befehle stehen
+die Karte nur, wenn die Bewertungsrunde offen ist. Diese Befehle stehen
 jedem angemeldeten Benutzer offen, auch ohne Adminrechte.
+
+Die Pflege-Ansicht (Katalog lesen, Aufgaben anlegen, ändern, löschen) ist nur
+für Admins.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN, SIGNAL_BOARD
 from .manager import HausmanagerError, HausmanagerManager
+from .schema import TASK_FIELDS
 
 
 @callback
@@ -26,6 +30,9 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_board_subscribe)
     websocket_api.async_register_command(hass, ws_complete)
     websocket_api.async_register_command(hass, ws_preferences)
+    websocket_api.async_register_command(hass, ws_catalog_subscribe)
+    websocket_api.async_register_command(hass, ws_task_save)
+    websocket_api.async_register_command(hass, ws_task_remove)
 
 
 # Schon während der Einrichtung, damit das Signal am Ende von async_setup_entry den Stand liefert
@@ -90,3 +97,70 @@ def ws_preferences(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
         return
     connection.send_result(msg["id"], {"persons": manager.preferences()})
+
+
+# --------------------------------------------------------------- Pflege (nur Admins)
+
+
+def _catalog(hass: HomeAssistant) -> dict[str, Any]:
+    manager = _loaded_manager(hass)
+    return manager.catalog() if manager else {"loaded": False}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hausmanager/catalog/subscribe"})
+@websocket_api.require_admin
+@callback
+def ws_catalog_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Alle Aufgaben mit ihren Einstellungen, jetzt und nach jeder Änderung."""
+
+    @callback
+    def send() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], _catalog(hass)))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_BOARD, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hausmanager/task/save",
+        vol.Optional("task_id"): str,
+        vol.Required("task"): vol.Schema(TASK_FIELDS),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_task_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Aufgabe ändern (mit task_id, auch nur einzelne Felder) oder neu anlegen (ohne)."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        if task_id := msg.get("task_id"):
+            manager.get_task(task_id)
+            task, _ = await manager.async_set_task({**msg["task"], "id": task_id})
+        else:
+            task = await manager.async_create_task(msg["task"])
+    except HausmanagerError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"task_id": task.id, "created": not msg.get("task_id")})
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hausmanager/task/remove", vol.Required("task_id"): str})
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_task_remove(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Aufgabe löschen. Offenes fällt weg, Erledigtes und Punkte bleiben."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        await manager.async_remove_task(msg["task_id"])
+    except HausmanagerError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"])

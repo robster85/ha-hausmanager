@@ -180,8 +180,11 @@ async def test_preferences_steer_but_do_not_reduce_work(hass: HomeAssistant, fre
     assert list(mid_week.values()).count("alex") == 3
 
     # Wer alles „lieber nicht“ wählt, bekommt genauso viel wie ohne Vorlieben
+    # Die Woche wieder leer: Erledigtes bleibt beim Löschen einer Aufgabe, deshalb direkt entfernen
     for n in range(4):
         await hass.services.async_call(DOMAIN, "remove_task", {"task_id": f"beispiel_erledigt_{n}"}, blocking=True)
+    for occ_id in [o.id for o in manager.occurrences.values() if o.task_id.startswith("beispiel_erledigt_")]:
+        del manager.occurrences[occ_id]
     for n in range(1, 7):
         await _prefer(hass, "alex", f"beispiel_{n}", "dislike")
     for n in range(1, 7):

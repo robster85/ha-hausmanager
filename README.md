@@ -4,9 +4,9 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 *A household chore planner for Home Assistant. The user interface is available in German and English.*
 
-Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
+Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.7.0. Eine Pflege-Ansicht und eine Wochenplanung sind geplant.
+> Status: frühe Version 0.8.0. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -26,7 +26,11 @@ Unter *Hausmanager → Konfigurieren*:
 | Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus) |
 
+Aufgaben lassen sich bequemer in der Pflege-Ansicht der Karte anlegen und ändern (siehe unten). Personen, Anteile und Kalender gibt es nur hier.
+
 Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt danach gleich, auch wenn du den Namen änderst. Wer viele Einträge auf einmal anlegen will, nimmt die Aktion `hausmanager.import_data` (Beispiel unten).
+
+Personen und Aufgaben pflegen dürfen nur Admins: Die Aktionen `set_person`, `remove_person`, `set_task`, `remove_task`, `import_data` und `export_data` lehnen Aufrufe anderer Benutzer ab. Automationen und Skripte dürfen sie immer nutzen.
 
 ## Entitäten
 
@@ -59,6 +63,7 @@ Die Integration bringt eine eigene Karte mit, die ohne Eintrag unter „Ressourc
 type: custom:hausmanager-card
 title: Haushalt        # optional, Überschrift
 show_on_demand: true   # optional, Kacheln für „bei Bedarf“
+pflege: true           # optional, Knopf „Pflege“ für Admins
 ```
 
 Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, Wochenziel und Bonustopf, unten die Aufgaben „bei Bedarf“ (ohne Folgeaufgaben, die kommen von selbst). Die Texte der Karte sind deutsch.
@@ -72,6 +77,7 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
 - **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
+- **Pflege** (nur für Admins): alle Aufgaben in einer Liste mit Suche und Filter (aktiv, pausiert, bei Bedarf), mit Schalter zum Pausieren. Antippen öffnet das Formular: Name, Symbol, Kategorie, Rhythmus, Wochentag, Kalenderwoche, Tageszeit, erstmals fällig ab, Aufschub, wer infrage kommt, feste Zuständigkeit, Dauer, Folgeaufgaben mit Wartezeit, Bereich, Notiz, aktiv. Darunter steht, wann nach Plan der nächste Termin entsteht. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
 
 Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne Angabe ein Besen. Die Karte bekommt nur Anzeigedaten: Anteile, Kalender und Stichworte für besondere Tage bleiben in der Integration.
 
@@ -188,7 +194,7 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
 | `hausmanager.auto_assign` | Offene Termine ohne Person jetzt verteilen, auch wenn die Automatik aus ist; gibt `assigned` zurück |
 | `hausmanager.set_person` / `remove_person` | Person anlegen, ändern oder entfernen |
-| `hausmanager.set_task` / `remove_task` | Aufgabe anlegen, ändern oder entfernen |
+| `hausmanager.set_task` / `remove_task` | Aufgabe anlegen, ändern oder entfernen. Beim Entfernen fallen offene und wartende Termine weg, Erledigtes bleibt für die Wochenpunkte |
 | `hausmanager.import_data` | Viele Personen und Aufgaben anlegen oder ändern, alles oder nichts |
 | `hausmanager.export_data` | Alle Daten als Antwort ausgeben |
 
@@ -241,7 +247,9 @@ data:
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe.
+Für die Karte gibt es Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe.
+
+Die Pflege-Ansicht nutzt drei Befehle nur für Admins: `hausmanager/catalog/subscribe` schickt alle Aufgaben mit ihren Einstellungen (dazu Personen nur mit Name und Farbe sowie die Bereiche), `hausmanager/task/save` legt eine Aufgabe an (ohne `task_id`, die ID entsteht aus dem Namen und überschreibt nie eine vorhandene) oder ändert sie (mit `task_id`, auch nur einzelne Felder), `hausmanager/task/remove` löscht sie.
 
 ## Daten
 

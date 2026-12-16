@@ -217,3 +217,36 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.runtime_data.tasks == {}
     assert entry.runtime_data.occurrences == {}
+
+
+async def test_task_follow_ups_in_the_form(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    freezer.move_to(SATURDAY)
+    entry = await _setup(hass)
+    base = {"category": "Beispiele", "rhythm": "on_demand", "duration": 5, "max_postpone_days": 0, "active": True}
+    for name in ("Beispiel zuerst", "Beispiel danach"):
+        result = await _open(hass, entry, "task_add")
+        result = await _send(hass, result, {**base, "name": name})
+        assert result["type"] is FlowResultType.CREATE_ENTRY
+    task = entry.runtime_data.tasks["beispiel_zuerst"]
+    assert (task.then, task.then_wait) == ([], 0)
+
+    # Folgeaufgabe mit leerer Wartezeit: wartet auf einen Auslöser; die Aufgabe selbst steht nicht zur Wahl
+    result = await _open(hass, entry, "task_edit")
+    result = await _send(hass, result, {"task_id": "beispiel_zuerst"})
+    then_field = next(k for k in result["data_schema"].schema if k == "then")
+    choices = [o["value"] for o in result["data_schema"].schema[then_field].config["options"]]
+    assert choices == ["beispiel_danach"]
+    result = await _send(hass, result, {**base, "name": "Beispiel zuerst", "then": ["beispiel_danach"]})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    task = entry.runtime_data.tasks["beispiel_zuerst"]
+    assert (task.then, task.then_wait) == (["beispiel_danach"], None)
+
+    result = await _open(hass, entry, "task_edit")
+    result = await _send(hass, result, {"task_id": "beispiel_zuerst"})
+    result = await _send(
+        hass, result, {**base, "name": "Beispiel zuerst", "then": ["beispiel_danach"], "then_wait": 45}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    task = entry.runtime_data.tasks["beispiel_zuerst"]
+    assert (task.then, task.then_wait) == (["beispiel_danach"], 45)
+    await _settle(hass, freezer)

@@ -50,6 +50,7 @@ from .const import (
     SERVICE_IMPORT_DATA,
     SERVICE_POSTPONE,
     SERVICE_PULL,
+    SERVICE_RELEASE,
     SERVICE_REMOVE_PERSON,
     SERVICE_REMOVE_TASK,
     SERVICE_SET_PERSON,
@@ -63,7 +64,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .manager import HausmanagerError, HausmanagerManager
-from .models import MAX_BUFFER, PREFERENCES, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+from .models import MAX_BUFFER, MAX_THEN_WAIT, PREFERENCES, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -104,6 +105,8 @@ TASK_FIELDS = {
     vol.Optional("trigger_hint"): _OPTIONAL_STR,
     vol.Optional("icon"): vol.Any(None, "", cv.icon),
     vol.Optional("start"): vol.Any(None, cv.date),
+    vol.Optional("then"): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional("then_wait"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_THEN_WAIT))),
     vol.Optional("active"): cv.boolean,
 }
 
@@ -225,6 +228,13 @@ def _register_services(hass: HomeAssistant) -> None:
         occ = await _run(_manager(hass).async_pull(data[ATTR_TASK_ID], data.get(ATTR_DAY), data.get(ATTR_PERSON)))
         return {"occurrence_id": occ.id, "pulled_from": occ.pulled_from}
 
+    async def release(call: ServiceCall) -> ServiceResponse:
+        data = call.data
+        occs = await _run(
+            _manager(hass).async_release(data.get(ATTR_OCCURRENCE_ID), data.get(ATTR_TASK_ID), data.get(ATTR_PERSON))
+        )
+        return {"released": [o.id for o in occs]}
+
     async def set_preference(call: ServiceCall) -> None:
         data = call.data
         await _run(_manager(hass).async_set_preference(data[ATTR_PERSON], data[ATTR_TASK_ID], data[ATTR_PREFERENCE]))
@@ -278,6 +288,16 @@ def _register_services(hass: HomeAssistant) -> None:
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
     register(
         SERVICE_PULL, pull, {vol.Required(ATTR_TASK_ID): cv.string, vol.Optional(ATTR_DAY): cv.date, **person}, optional
+    )
+    register(
+        SERVICE_RELEASE,
+        release,
+        {
+            vol.Optional(ATTR_OCCURRENCE_ID): cv.string,
+            vol.Optional(ATTR_TASK_ID): vol.All(cv.ensure_list, [cv.string]),
+            **person,
+        },
+        optional,
     )
     register(
         SERVICE_SET_PREFERENCE,

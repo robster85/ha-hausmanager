@@ -120,6 +120,8 @@
           "trigger_hint": "Hinweis zum Auslöser",
           "icon": "Symbol",
           "start": "Erstmals fällig ab",
+          "then": "Danach",
+          "then_wait": "Wartezeit davor",
           "active": "Aktiv"
         },
         "data_description": {
@@ -132,7 +134,9 @@
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
-          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
+          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
+          "then": "Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist, jedes Mal neu. Meist „Bei Bedarf“.",
+          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte)."
         }
       },
       "task_edit": {
@@ -160,6 +164,8 @@
           "trigger_hint": "Hinweis zum Auslöser",
           "icon": "Symbol",
           "start": "Erstmals fällig ab",
+          "then": "Danach",
+          "then_wait": "Wartezeit davor",
           "active": "Aktiv"
         },
         "data_description": {
@@ -172,7 +178,9 @@
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
-          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
+          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
+          "then": "Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist, jedes Mal neu. Meist „Bei Bedarf“.",
+          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte)."
         }
       },
       "task_remove": {
@@ -308,7 +316,7 @@
     },
     "trigger": {
       "name": "Aufgabe auslösen",
-      "description": "Legt einen Termin für heute an, z. B. aus einer Automation. Gibt die ID des Termins zurück.",
+      "description": "Legt einen Termin für heute an, z. B. aus einer Automation. Wartet die Aufgabe als Folgeaufgabe, wird sie stattdessen jetzt fällig. Gibt die ID des Termins zurück.",
       "fields": {
         "task_id": {
           "name": "Aufgabe",
@@ -335,6 +343,24 @@
         "person": {
           "name": "Person",
           "description": "Wer es heute macht. Ohne Angabe: die feste Zuständigkeit, sonst die Familienliste."
+        }
+      }
+    },
+    "release": {
+      "name": "Folgeaufgaben freigeben",
+      "description": "Macht wartende Folgeaufgaben jetzt fällig, z. B. wenn ein Gerät fertig ist. Mit Aufgaben: nur die davon, die gerade warten; wartet keine, passiert nichts. Gibt die IDs zurück.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID einer wartenden Folgeaufgabe, z. B. von der Karte."
+        },
+        "task_id": {
+          "name": "Aufgaben",
+          "description": "IDs der Aufgaben. Alle wartenden Folgeaufgaben davon werden fällig."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Direkt dieser Person zuteilen. Ohne Angabe: feste Zuständigkeit oder Automatik."
         }
       }
     },
@@ -487,6 +513,14 @@
         "start": {
           "name": "Erstmals fällig ab",
           "description": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
+        },
+        "then": {
+          "name": "Danach",
+          "description": "IDs der Aufgaben. Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist, jedes Mal neu. Meist „Bei Bedarf“."
+        },
+        "then_wait": {
+          "name": "Wartezeit davor",
+          "description": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer (null): sie warten, bis etwas sie freigibt."
         },
         "active": {
           "name": "Aktiv",

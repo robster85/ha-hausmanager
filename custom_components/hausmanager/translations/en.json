@@ -120,6 +120,8 @@
           "trigger_hint": "Trigger note",
           "icon": "Icon",
           "start": "First due on",
+          "then": "Then",
+          "then_wait": "Wait before",
           "active": "Active"
         },
         "data_description": {
@@ -132,7 +134,9 @@
           "max_postpone_days": "0 means it cannot be postponed.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
           "icon": "Shown on the Hausmanager dashboard card.",
-          "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
+          "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
+          "then": "Follow-up tasks: due once this task is done, each time anew. Usually on demand.",
+          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card)."
         }
       },
       "task_edit": {
@@ -160,6 +164,8 @@
           "trigger_hint": "Trigger note",
           "icon": "Icon",
           "start": "First due on",
+          "then": "Then",
+          "then_wait": "Wait before",
           "active": "Active"
         },
         "data_description": {
@@ -172,7 +178,9 @@
           "max_postpone_days": "0 means it cannot be postponed.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
           "icon": "Shown on the Hausmanager dashboard card.",
-          "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
+          "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
+          "then": "Follow-up tasks: due once this task is done, each time anew. Usually on demand.",
+          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card)."
         }
       },
       "task_remove": {
@@ -308,7 +316,7 @@
     },
     "trigger": {
       "name": "Trigger task",
-      "description": "Creates a to-do item for today, e.g. from an automation. Returns its ID.",
+      "description": "Creates a to-do item for today, e.g. from an automation. If the task waits as a follow-up, it becomes due now instead. Returns its ID.",
       "fields": {
         "task_id": {
           "name": "Task",
@@ -335,6 +343,24 @@
         "person": {
           "name": "Person",
           "description": "Who does it today. Default: the fixed person, otherwise the family list."
+        }
+      }
+    },
+    "release": {
+      "name": "Release follow-up tasks",
+      "description": "Makes waiting follow-up tasks due now, e.g. when an appliance is done. With tasks, only those of them that are waiting; if none waits, nothing happens. Returns the IDs.",
+      "fields": {
+        "occurrence_id": {
+          "name": "To-do item",
+          "description": "ID of a waiting follow-up task, e.g. from the dashboard card."
+        },
+        "task_id": {
+          "name": "Tasks",
+          "description": "Task IDs. All waiting follow-ups of these tasks become due."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Assign directly to this person. Default: fixed person or automatic assignment."
         }
       }
     },
@@ -487,6 +513,14 @@
         "start": {
           "name": "First due on",
           "description": "Never due before this day. Monthly and longer without a last completion: due from this day."
+        },
+        "then": {
+          "name": "Then",
+          "description": "Task IDs. Follow-up tasks: due once this task is done, each time anew. Usually on demand."
+        },
+        "then_wait": {
+          "name": "Wait before",
+          "description": "Minutes until the follow-up tasks are due. 0: right away. Empty (null): they wait until something releases them."
         },
         "active": {
           "name": "Active",

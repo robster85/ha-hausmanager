@@ -14,7 +14,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_call_later, async_track_point_in_time
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
@@ -22,6 +22,7 @@ from homeassistant.util import slugify
 from .const import (
     CONF_AUTO_ASSIGN,
     EVENT_TASK_COMPLETED,
+    EVENT_TASK_RELEASED,
     EVENT_TASK_UNDONE,
     FAMILY_LIST,
     KEEP_DONE_DAYS,
@@ -45,6 +46,7 @@ from .models import (
     PREFERENCES,
     SEASON_WEEKS,
     SKIPPED,
+    WAITING,
     Occurrence,
     Person,
     Targets,
@@ -101,6 +103,8 @@ TASK_FIELDS = {
     "trigger_hint",
     "icon",
     "start",
+    "then",
+    "then_wait",
     "active",
 }
 
@@ -167,6 +171,7 @@ class HausmanagerManager:
         self._listeners: list[Callable[[], None]] = []
         self._entity_signature: tuple = ()
         self._reload_unsub: CALLBACK_TYPE | None = None
+        self._wake_unsub: CALLBACK_TYPE | None = None  # nächste Folgeaufgabe, deren Wartezeit abläuft
         # Zuteilungen nacheinander, weil dazwischen Kalender gelesen werden
         self._assign_lock = asyncio.Lock()
 
@@ -217,6 +222,9 @@ class HausmanagerManager:
         if self._reload_unsub:
             self._reload_unsub()
             self._reload_unsub = None
+        if self._wake_unsub:
+            self._wake_unsub()
+            self._wake_unsub = None
 
     # --------------------------------------------------- Entitäten und Zuhörer
 
@@ -255,6 +263,7 @@ class HausmanagerManager:
 
     async def _commit(self) -> None:
         await self.async_save()
+        self._schedule_wake()
         self._notify()
         if self.entity_signature() != self._entity_signature:
             self._schedule_reload()
@@ -318,6 +327,7 @@ class HausmanagerManager:
                 }
             )
         items = [self._board_item(occ, today) for lane in (None, *self.persons) for occ in self.items_for(lane)]
+        chained = self.chained()
         on_demand = sorted(
             (
                 {
@@ -329,9 +339,14 @@ class HausmanagerManager:
                     "points": task.points,
                 }
                 for task in self.tasks.values()
-                if task.rhythm == ON_DEMAND and task.active
+                # Folgeaufgaben kommen von selbst, dafür gibt es keine Kachel
+                if task.rhythm == ON_DEMAND and task.active and task.id not in chained
             ),
             key=lambda t: t["name"].casefold(),
+        )
+        waiting = sorted(
+            (self._waiting_item(occ) for occ in self.occurrences.values() if occ.status == WAITING),
+            key=lambda w: (w["ready_at"] is None, w["ready_at"] or "", w["name"].casefold()),
         )
         upcoming = []
         for offset in range(1, PREVIEW_DAYS + 1):
@@ -350,6 +365,7 @@ class HausmanagerManager:
             "items": items,
             "upcoming": upcoming,
             "on_demand": on_demand,
+            "waiting": waiting,
         }
 
     def _board_item(self, occ: Occurrence, today: date) -> dict[str, Any]:
@@ -377,6 +393,22 @@ class HausmanagerManager:
             "can_postpone": can_postpone(task, occ, 1),
             "max_postpone_days": task.max_postpone_days,
             "pulled_from": occ.pulled_from,
+        }
+
+    def _waiting_item(self, occ: Occurrence) -> dict[str, Any]:
+        task = self.tasks[occ.task_id]
+        before = self.occurrences.get(occ.after) if occ.after else None
+        return {
+            "id": occ.id,
+            "task_id": task.id,
+            "name": task.name,
+            "category": task.category,
+            "icon": task.icon,
+            "duration": task.duration,
+            "points": task.points,
+            "ready_at": occ.ready_at,
+            "after": self.tasks[before.task_id].name if before and before.task_id in self.tasks else None,
+            "candidates": self._candidates(task),
         }
 
     def _preview_item(self, task: Task, occ: Occurrence | None) -> dict[str, Any]:
@@ -463,6 +495,10 @@ class HausmanagerManager:
         """Wer für die Aufgabe infrage kommt (leere Auswahl: alle), feste Zuständigkeit eingeschlossen."""
         return [p for p in self.persons if not task.eligible or p in task.eligible or p == task.default_assignee]
 
+    def chained(self) -> set[str]:
+        """Aufgaben, die Folgeaufgabe einer anderen sind."""
+        return {t for task in self.tasks.values() for t in task.then}
+
     @staticmethod
     def _initial_assignee(task: Task) -> str | None:
         """Feste Zuständigkeit, oder die einzige Person, die infrage kommt."""
@@ -515,7 +551,7 @@ class HausmanagerManager:
 
     # --------------------------------------------------------------- Aufgaben
 
-    def _upsert_task(self, data: dict[str, Any]) -> tuple[Task, bool]:
+    def _upsert_task(self, data: dict[str, Any], check_then: bool = True) -> tuple[Task, bool]:
         data = {k: v for k, v in data.items() if k in TASK_FIELDS}
         if "weekday" in data:
             try:
@@ -529,6 +565,8 @@ class HausmanagerManager:
             data["start"] = start.isoformat() if isinstance(start, date) else (start or None)
         if "icon" in data:
             data["icon"] = (data["icon"] or "").strip() or None
+        if "then" in data:
+            data["then"] = list(dict.fromkeys(data["then"] or []))
         task_id = data.pop("id", None) or (slugify(data["name"]) if data.get("name") else None)
         if not task_id:
             raise HausmanagerError("Name oder ID der Aufgabe fehlt")
@@ -546,7 +584,22 @@ class HausmanagerManager:
         if unknown:
             raise HausmanagerError("Unbekannte Person: " + ", ".join(unknown))
         self.tasks[task_id] = task
+        if check_then:
+            try:
+                self._check_then()
+            except HausmanagerError:
+                if existing is None:
+                    del self.tasks[task_id]
+                else:
+                    self.tasks[task_id] = existing
+                raise
         return task, existing is None
+
+    def _check_then(self) -> None:
+        """Folgeaufgaben müssen es geben."""
+        unknown = sorted({t for task in self.tasks.values() for t in task.then if t not in self.tasks})
+        if unknown:
+            raise HausmanagerError("Unbekannte Folgeaufgabe: " + ", ".join(unknown))
 
     async def async_set_task(self, data: dict[str, Any]) -> tuple[Task, bool]:
         """Aufgabe anlegen oder ändern. Gibt (Aufgabe, neu angelegt) zurück."""
@@ -561,6 +614,9 @@ class HausmanagerManager:
             del self.occurrences[occ_id]
         for person in self.persons.values():
             person.prefs.pop(task_id, None)
+        for task in self.tasks.values():
+            if task_id in task.then:
+                task.then = [t for t in task.then if t != task_id]
         await self._commit()
 
     async def async_import(self, persons: list[dict], tasks: list[dict]) -> dict[str, int]:
@@ -572,8 +628,10 @@ class HausmanagerManager:
                 _, created = self._upsert_person(data)
                 counts["persons_created" if created else "persons_updated"] += 1
             for data in tasks:
-                _, created = self._upsert_task(data)
+                _, created = self._upsert_task(data, check_then=False)
                 counts["tasks_created" if created else "tasks_updated"] += 1
+            # Erst am Ende: Folgeaufgaben dürfen auch weiter hinten im Import stehen
+            self._check_then()
         except HausmanagerError:
             self.persons, self.tasks = snapshot
             raise
@@ -677,20 +735,40 @@ class HausmanagerManager:
             del self.occurrences[occ_id]
 
     async def async_trigger(self, task_id: str, person_id: str | None = None) -> Occurrence:
-        """Eine Aufgabe (typisch „bei Bedarf“) für heute auslösen. Nie doppelt offen."""
+        """Eine Aufgabe (typisch „bei Bedarf“) für heute auslösen. Nie doppelt offen.
+
+        Wartet die Aufgabe als Folgeaufgabe, wird sie stattdessen jetzt fällig.
+        """
         task = self.get_task(task_id)
         self._check_person(person_id)
+        waiting = sorted(
+            (o for o in self.occurrences.values() if o.task_id == task.id and o.status == WAITING),
+            key=lambda o: (o.ready_at or "~", o.due),
+        )
+        if waiting:
+            occ = waiting[0]
+            await self._async_open(occ, person_id)
+            await self._commit()
+            self._fire_released([occ])
+            return occ
         for occ in self.occurrences.values():
             if occ.task_id == task.id and occ.status == OPEN:
                 return occ
-        occ = Occurrence(
-            task_id=task.id,
-            due=self.today().isoformat(),
-            assignee=person_id if person_id is not None else self._initial_assignee(task),
-            manual=person_id is not None,
-        )
+        occ = Occurrence(task_id=task.id, due=self.today().isoformat())
         # Sofort eintragen, damit ein zweiter Druck auf den Knopf keinen zweiten Termin anlegt
         self.occurrences[occ.id] = occ
+        await self._async_open(occ, person_id)
+        await self._commit()
+        return occ
+
+    async def _async_open(self, occ: Occurrence, person_id: str | None = None) -> None:
+        """Termin ab jetzt fällig machen und zuteilen: Person, feste Zuständigkeit oder Automatik."""
+        task = self.tasks[occ.task_id]
+        occ.status = OPEN
+        occ.due = self.today().isoformat()
+        occ.ready_at = None
+        occ.assignee = person_id if person_id is not None else self._initial_assignee(task)
+        occ.manual = person_id is not None
         if occ.assignee is None and self.auto_assign and self.persons:
             async with self._assign_lock:
                 # Frei sein muss man in den nächsten Stunden
@@ -699,8 +777,97 @@ class HausmanagerManager:
                 busy, shares = await self._async_assign_context(now.date(), *window)
                 if self._assignable(occ):
                     occ.assignee = self._choose(task, self._week_loads(now.date()), shares, busy, window)
-        await self._commit()
-        return occ
+
+    # ---------------------------------------------------------- Folgeaufgaben
+
+    async def _async_start_follow_ups(self, task: Task, done: Occurrence) -> list[Occurrence]:
+        """Folgeaufgaben eines erledigten Termins anlegen: sofort fällig oder wartend."""
+        created = []
+        now = dt_util.now()
+        for task_id in task.then:
+            follow = self.tasks.get(task_id)
+            if follow is None or not follow.active:
+                continue
+            occ = Occurrence(task_id=follow.id, due=now.date().isoformat(), status=WAITING, after=done.id)
+            if task.then_wait:
+                occ.ready_at = (now + timedelta(minutes=task.then_wait)).isoformat(timespec="seconds")
+            self.occurrences[occ.id] = occ
+            if task.then_wait == 0:
+                await self._async_open(occ)
+            created.append(occ)
+        return created
+
+    async def async_release(
+        self, occ_id: str | None = None, task_ids: list[str] | None = None, person_id: str | None = None
+    ) -> list[Occurrence]:
+        """Wartende Folgeaufgaben jetzt fällig machen: einen Termin oder alle wartenden dieser Aufgaben.
+
+        Wartet nichts, passiert nichts. So kann z. B. das Ende eines Geräts mehrere
+        mögliche Folgeaufgaben nennen, fällig wird nur, was gerade wartet.
+        """
+        self._check_person(person_id)
+        if occ_id is None and not task_ids:
+            raise HausmanagerError("Termin oder Aufgabe fehlt")
+        for task_id in task_ids or []:
+            self.get_task(task_id)
+        if occ_id is not None:
+            occ = self.get_occurrence(occ_id)
+            if occ.status != WAITING:
+                raise HausmanagerError("Nur wartende Folgeaufgaben können freigegeben werden")
+            chosen = [occ]
+        else:
+            chosen = [o for o in self.occurrences.values() if o.status == WAITING and o.task_id in task_ids]
+        chosen = [o for o in chosen if o.task_id in self.tasks]
+        for occ in chosen:
+            await self._async_open(occ, person_id)
+        if chosen:
+            await self._commit()
+            self._fire_released(chosen)
+        return chosen
+
+    async def async_release_due(self) -> list[Occurrence]:
+        """Folgeaufgaben, deren Wartezeit abgelaufen ist, fällig machen."""
+        now = dt_util.now()
+        due = [
+            o
+            for o in self.occurrences.values()
+            if o.status == WAITING and o.ready_at and o.task_id in self.tasks and _parse(o.ready_at) <= now
+        ]
+        for occ in sorted(due, key=lambda o: o.ready_at or ""):
+            await self._async_open(occ)
+        if due:
+            await self._commit()
+            self._fire_released(due)
+        return due
+
+    def _fire_released(self, occs: list[Occurrence]) -> None:
+        for occ in occs:
+            task = self.tasks.get(occ.task_id)
+            self.hass.bus.async_fire(
+                EVENT_TASK_RELEASED,
+                {
+                    "occurrence_id": occ.id,
+                    "task_id": occ.task_id,
+                    "task": task.name if task else None,
+                    "person": occ.assignee,
+                },
+            )
+
+    @callback
+    def _schedule_wake(self) -> None:
+        """Zeitgeber auf die nächste Folgeaufgabe stellen, deren Wartezeit abläuft."""
+        if self._wake_unsub:
+            self._wake_unsub()
+            self._wake_unsub = None
+        times = [_parse(o.ready_at) for o in self.occurrences.values() if o.status == WAITING and o.ready_at]
+        if times:
+            when = max(min(times), dt_util.now() + timedelta(seconds=1))
+            self._wake_unsub = async_track_point_in_time(self.hass, self._async_wake, when)
+
+    async def _async_wake(self, _now: datetime) -> None:
+        self._wake_unsub = None
+        await self.async_release_due()
+        self._schedule_wake()
 
     async def async_pull(self, task_id: str, day: date | None = None, person_id: str | None = None) -> Occurrence:
         """Eine Aufgabe, die an `day` ansteht, auf heute vorziehen. An `day` kommt sie dann nicht noch einmal.
@@ -780,6 +947,18 @@ class HausmanagerManager:
             "fireworks": False,
             "gems": [],
         }
+        follow_ups = await self._async_start_follow_ups(task, occ)
+        event["follow_ups"] = [
+            {
+                "occurrence_id": f.id,
+                "task_id": f.task_id,
+                "name": self.tasks[f.task_id].name,
+                "status": f.status,
+                "ready_at": f.ready_at,
+                "assignee": f.assignee,
+            }
+            for f in follow_ups
+        ]
         if person_id and before is not None:
             person = self.persons[person_id]
             person.points += occ.points
@@ -809,6 +988,7 @@ class HausmanagerManager:
             )
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_COMPLETED, event)
+        self._fire_released([f for f in follow_ups if f.status == OPEN])
         return event
 
     async def async_undo(self, occ_id: str) -> None:
@@ -841,6 +1021,9 @@ class HausmanagerManager:
         occ.done_by = None
         occ.done_at = None
         occ.points = 0
+        # Folgeaufgaben, die daraus entstanden und noch nicht erledigt sind, fallen weg
+        for follow_id in [o.id for o in self.occurrences.values() if o.after == occ.id and o.status in (OPEN, WAITING)]:
+            del self.occurrences[follow_id]
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_UNDONE, {"occurrence_id": occ.id, "task_id": occ.task_id})
 
@@ -931,7 +1114,7 @@ class HausmanagerManager:
             if o.task_id in self.tasks
             and self.tasks[o.task_id].rhythm == ON_DEMAND
             and self.tasks[o.task_id].active
-            and o.status != SKIPPED
+            and o.status not in (SKIPPED, WAITING)
             and first <= o.due <= last
         )
         return points / max(days, PLAN_MIN_DAYS)
@@ -1203,6 +1386,14 @@ def _spans(events: list, tz: tzinfo) -> list[tuple[datetime, datetime, bool, str
             continue
         result.append((start, end, start_all_day, event.get("summary")))
     return result
+
+
+def _parse(value: str) -> datetime:
+    """Gespeicherten Zeitpunkt lesen; ohne Zeitzone gilt die von Home Assistant."""
+    parsed = dt_util.parse_datetime(value)
+    if parsed is None:
+        return dt_util.now()
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=dt_util.get_default_time_zone())
 
 
 def _point(value: Any, tz: tzinfo) -> tuple[datetime | None, bool]:

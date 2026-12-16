@@ -67,6 +67,18 @@ pull:
     person:
       selector:
         text:
+release:
+  fields:
+    occurrence_id:
+      selector:
+        text:
+    task_id:
+      selector:
+        text:
+          multiple: true
+    person:
+      selector:
+        text:
 set_preference:
   fields:
     person:
@@ -217,6 +229,17 @@ set_task:
     start:
       selector:
         date:
+    then:
+      selector:
+        text:
+          multiple: true
+    then_wait:
+      selector:
+        number:
+          min: 0
+          max: 10080
+          unit_of_measurement: min
+          mode: box
     active:
       selector:
         boolean:

@@ -320,3 +320,27 @@ def test_person_defaults_and_old_data():
             load_share=50,
         )
     )
+
+
+def test_follow_ups_are_checked():
+    m.check_task(task(then=["b", "c"], then_wait=90))
+    m.check_task(task(then=["b"], then_wait=None))  # wartet auf einen Auslöser
+    m.check_task(task(then=["b"], then_wait=m.MAX_THEN_WAIT))
+    for bad in (
+        {"then": ["t"]},  # sich selbst
+        {"then": "b"},
+        {"then": [""]},
+        {"then_wait": -1},
+        {"then_wait": m.MAX_THEN_WAIT + 1},
+        {"then_wait": 1.5},
+        {"then_wait": True},
+    ):
+        with pytest.raises(ValueError):
+            m.check_task(task(**bad))
+
+
+def test_follow_up_defaults_and_old_data():
+    old = m.Task.from_dict({"id": "t", "name": "Beispiel", "rhythm": m.ON_DEMAND, "duration": 5})
+    assert (old.then, old.then_wait) == ([], 0)
+    occ = m.Occurrence.from_dict({"task_id": "t", "due": "2026-12-16"})
+    assert (occ.after, occ.ready_at) == (None, None)

@@ -48,6 +48,11 @@ MAX_BUFFER = 240  # Minuten
 OPEN = "open"
 DONE = "done"
 SKIPPED = "skipped"
+# Folgeaufgabe, die noch wartet: erst nach einer Wartezeit oder einem Auslöser fällig
+WAITING = "waiting"
+
+# Längste Wartezeit bis zu den Folgeaufgaben, in Minuten
+MAX_THEN_WAIT = 7 * 24 * 60
 
 MINUTES_PER_POINT = 5
 
@@ -133,6 +138,10 @@ class Task:
     trigger_hint: str | None = None  # freier Text, z. B. was die Aufgabe auslöst
     icon: str | None = None  # Symbol für die Dashboard-Karte, z. B. mdi:broom
     start: str | None = None  # ISO-Datum: vorher nie fällig
+    # Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist
+    then: list[str] = field(default_factory=list)
+    # Minuten bis dahin: 0 = sofort, None = bis ein Auslöser sie freigibt (Knopf, Aktion, Karte)
+    then_wait: int | None = 0
     last_done: str | None = None  # ISO-Datum
     active: bool = True
     last_generated: str | None = None  # ISO-Datum des letzten Tages, an dem die Aufgabe fällig wurde
@@ -169,6 +178,8 @@ class Occurrence:
     pulled_from: str | None = None  # auf heute vorgezogen von diesem Tag: dort entsteht kein neuer Termin
     # Stand vor dem Vorziehen eines schon vorhandenen Termins, für Rückgängig. None: beim Vorziehen entstanden
     pull_prev: dict | None = None
+    after: str | None = None  # Folgeaufgabe: der erledigte Termin, aus dem sie entstanden ist
+    ready_at: str | None = None  # wartet bis zu diesem Zeitpunkt (ISO); None: bis zum Auslöser
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -204,6 +215,12 @@ def check_task(task: Task) -> None:
             raise ValueError("Das Startdatum muss als JJJJ-MM-TT angegeben werden") from err
     if task.icon is not None and (not isinstance(task.icon, str) or ":" not in task.icon.strip(":")):
         raise ValueError("Das Symbol muss z. B. als mdi:broom angegeben werden")
+    if not isinstance(task.then, list) or not all(isinstance(t, str) and t for t in task.then):
+        raise ValueError("Folgeaufgaben müssen als Liste von Aufgaben-IDs angegeben werden")
+    if task.id in task.then:
+        raise ValueError("Eine Aufgabe kann nicht ihre eigene Folgeaufgabe sein")
+    if task.then_wait is not None and (not _is_int(task.then_wait) or not 0 <= task.then_wait <= MAX_THEN_WAIT):
+        raise ValueError(f"Die Wartezeit muss zwischen 0 und {MAX_THEN_WAIT} Minuten liegen")
 
 
 def check_person(person: Person) -> None:

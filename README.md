@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.6.0. Eine Pflege-Ansicht und eine Wochenplanung sind geplant.
+> Status: frühe Version 0.7.0. Eine Pflege-Ansicht und eine Wochenplanung sind geplant.
 
 ## Installation
 
@@ -23,7 +23,7 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, aktiv |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus) |
 
 Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt danach gleich, auch wenn du den Namen änderst. Wer viele Einträge auf einmal anlegen will, nimmt die Aktion `hausmanager.import_data` (Beispiel unten).
@@ -61,12 +61,13 @@ title: Haushalt        # optional, Überschrift
 show_on_demand: true   # optional, Kacheln für „bei Bedarf“
 ```
 
-Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, Wochenziel und Bonustopf, unten die Aufgaben „bei Bedarf“. Die Texte der Karte sind deutsch.
+Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, Wochenziel und Bonustopf, unten die Aufgaben „bei Bedarf“ (ohne Folgeaufgaben, die kommen von selbst). Die Texte der Karte sind deutsch.
 
 - **Kreis antippen:** abhaken, mit Konfetti, Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
 - **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
 - **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.
+- **Als Nächstes:** Folgeaufgaben, die noch warten, mit Uhrzeit, ab der sie von selbst kommen. Antippen und eine Person wählen (oder automatisch verteilen) macht sie gleich fällig. Nach dem Abhaken nennt der Hinweis, was danach kommt.
 - **Vorlieben:** eine Bewertungsrunde pro Person, Aufgabe für Aufgabe mit „mag ich“, „egal“ oder „lieber nicht“, danach eine Liste zum Ändern.
 - **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
@@ -87,6 +88,49 @@ Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne A
 Mit „Erstmals fällig ab“ wird eine Aufgabe vor diesem Tag nie fällig. So lassen sich z. B. monatliche Aufgaben über den Monat verteilen.
 
 Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht.
+
+## Folgeaufgaben
+
+Manche Arbeit kommt in Schritten. Unter „Danach“ trägt man bei einer Aufgabe ein, welche Aufgaben folgen, und unter „Wartezeit davor“, wann:
+
+| Wartezeit | Die Folgeaufgaben werden fällig |
+|---|---|
+| 0 | sofort nach dem Abhaken |
+| Minuten (bis 7 Tage) | nach dieser Zeit, früher mit Knopf, Aktion oder Karte |
+| leer (`null`) | erst, wenn etwas sie freigibt: ihr Knopf, `hausmanager.release` (z. B. aus einer Automation, wenn ein Gerät fertig ist) oder die Karte |
+
+Jedes Abhaken bringt eigene Folgeaufgaben, zwei Durchgänge stehen also zweimal an. Überspringen löst keine Folgeaufgaben aus. Wird das Abhaken rückgängig gemacht, fallen offene und wartende Folgeaufgaben daraus wieder weg. Folgeaufgaben bekommen beim Fälligwerden eine Person wie Aufgaben „bei Bedarf“. Meist sind sie selbst „bei Bedarf“, damit sie nicht auch noch nach Rhythmus kommen. Wartendes überdauert einen Neustart; ist die Zeit inzwischen abgelaufen, wird es gleich nach dem Start fällig.
+
+Beispiel mit erfundenen Daten: Erst wird der Brotbackautomat befüllt, das Auskühlen beginnt, wenn er fertig ist, und eine Stunde danach wird geschnitten.
+
+```yaml
+action: hausmanager.import_data
+data:
+  tasks:
+    - name: Brotbackautomat befüllen
+      rhythm: on_demand
+      duration: 10
+      then: [brot_auskuhlen_lassen]
+      then_wait: null
+    - name: Brot auskühlen lassen
+      rhythm: on_demand
+      duration: 5
+      then: [brot_schneiden]
+      then_wait: 60
+    - name: Brot schneiden
+      rhythm: on_demand
+      duration: 5
+```
+
+In der Automation, die das Ende des Geräts erkennt, genügt dann:
+
+```yaml
+action: hausmanager.release
+data:
+  task_id: [brot_auskuhlen_lassen]
+```
+
+Nennt `release` mehrere Aufgaben, wird nur fällig, was davon gerade wartet. Wartet nichts, passiert nichts.
 
 ## Zuteilung
 
@@ -137,7 +181,8 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.postpone` | Termin um Tage verschieben, bis zum Maximum der Aufgabe |
 | `hausmanager.skip` | Termin auslassen, ohne Punkte. Für den Rhythmus zählt er wie erledigt |
 | `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe. Mit `manual: false` gilt er wieder als automatisch zugeteilt |
-| `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück |
+| `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück. Wartet die Aufgabe als Folgeaufgabe, wird stattdessen diese fällig |
+| `hausmanager.release` | Wartende Folgeaufgaben jetzt fällig machen: eine bestimmte (`occurrence_id`) oder alle wartenden der genannten Aufgaben (`task_id`), optional für eine Person; gibt `released` zurück |
 | `hausmanager.pull` | Aufgabe, die in den nächsten Tagen ansteht (`day`, ohne Angabe der nächste Tag bis eine Woche voraus), auf heute vorziehen, optional für eine Person. An ihrem Tag entsteht dann kein neuer Termin. Tägliche Aufgaben gehen nicht. Gibt `occurrence_id` zurück |
 | `hausmanager.set_preference` | Vorliebe einer Person für eine Aufgabe setzen: `like`, `neutral` oder `dislike` |
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
@@ -190,10 +235,13 @@ data:
 |---|---|
 | `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `full` (voller Anteil), `capped` / `was_capped` (Bonus dieser Woche jetzt / vorher schon voll), `gained` (neue Sterne), `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
 | `hausmanager_task_undone` | `occurrence_id`, `task_id` |
+| `hausmanager_task_released` | `occurrence_id`, `task_id`, `task`, `person`: eine Folgeaufgabe ist fällig geworden, z. B. für eine Nachricht an die Person |
+
+`hausmanager_task_completed` enthält außerdem `follow_ups`: die Folgeaufgaben, die dabei entstanden sind, mit `status` (`open` oder `waiting`), `ready_at` und `assignee`.
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe.
+Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe.
 
 ## Daten
 

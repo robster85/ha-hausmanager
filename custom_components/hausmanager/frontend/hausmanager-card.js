@@ -12,7 +12,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.6.0";
+const CARD_VERSION = "0.7.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -201,6 +201,11 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); }
 .who i { width: 8px; height: 8px; border-radius: 50%; background: var(--color); display: inline-block; }
 .moved { padding: 1px 6px; border-radius: 6px; background: var(--track); font-weight: 600; }
+.nexts .fam-items .chip { flex: 1 1 240px; max-width: 360px; }
+.nx { background: transparent; box-shadow: inset 0 0 0 1.5px var(--border); }
+.nx .ticon { background: var(--chip); color: var(--muted); }
+.nx .chip-name { color: var(--muted); }
+.nx .after { font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .daily-note { font-size: 13.5px; line-height: 1.45; color: var(--muted); padding: 2px 4px 0; }
 .prefs-dialog { max-width: 620px; }
 .still, .still .dialog { animation: none; }
@@ -333,7 +338,7 @@ class HausmanagerCard extends HTMLElement {
     this._error = null;
     // day: 0 heute, 1 morgen, 2 übermorgen; pull: offenes „Heute vorziehen“ ({ date, task });
     // prefs: Bewertungsrunde ({ step: who | rate | list, person, queue, pos, data, shown })
-    this._ui = { sheet: null, pull: null, day: 0, rules: false, prefs: null, toast: null, cele: null, fx: null };
+    this._ui = { sheet: null, pull: null, next: null, day: 0, rules: false, prefs: null, toast: null, cele: null, fx: null };
     this._fxCount = 0;
     this._press = null;
     this._drag = null;
@@ -610,6 +615,7 @@ class HausmanagerCard extends HTMLElement {
     const body = day
       ? this._previewLane(day)
       : `${this._familyLane(items)}
+      ${this._nextUp(b)}
       <div class="cols">${persons.map((p) => this._personLane(p, items)).join("")}</div>
       ${this._config.show_on_demand && (b.on_demand || []).length ? this._needs(b) : ""}`;
     this._main.innerHTML = `
@@ -723,6 +729,46 @@ class HausmanagerCard extends HTMLElement {
           ${open.length ? "" : `<div class="fam-empty">Gerade nichts offen.</div>`}
         </div>
       </section>`;
+  }
+
+  // Folgeaufgaben, die noch warten: kommen von selbst, Antippen macht sie sofort fällig
+  _nextUp(b) {
+    const list = b.waiting || [];
+    if (!list.length) return "";
+    return `
+      <section class="needs nexts" aria-label="Als Nächstes">
+        <div class="needs-head"><h2>Als Nächstes</h2><span class="sub">Kommt von selbst, wenn es so weit ist. Antippen macht es gleich fällig.</span></div>
+        <div class="fam-items">${list.map((w) => this._nextChip(w)).join("")}</div>
+      </section>`;
+  }
+
+  _waitingFor(w) {
+    if (!w.ready_at) return "wartet";
+    // Ortszeit von Home Assistant, wie gespeichert
+    const day = w.ready_at.slice(0, 10);
+    const time = w.ready_at.slice(11, 16);
+    const n = this._offset(day);
+    if (n <= 0) return `ab ${time}`;
+    return `${n === 1 ? "morgen" : this._dayWord(day)} ab ${time}`;
+  }
+
+  _nextChip(w) {
+    const when = this._waitingFor(w);
+    const label = `${w.name}, ${w.duration} Minuten, ${when}${w.after ? `, nach ${w.after}` : ""}. Antippen, um es gleich fällig zu machen.`;
+    return `
+      <div class="chip pv nx" style="${laneStyle(this._colors(FAMILY))}">
+        <button class="chip-main press" data-act="next-open" data-id="${esc(w.id)}" aria-label="${esc(label)}">
+          <span class="ticon" aria-hidden="true">${this._icon(w)}</span>
+          <span class="chip-text">
+            <span class="chip-name clamp">${esc(w.name)}</span>
+            <span class="meta">
+              <span>${w.duration} min · ${w.points} P</span>
+              <span class="tod">${glyph(GLYPHS.clock, { size: 13, stroke: 2 })}${esc(when)}</span>
+            </span>
+            ${w.after ? `<span class="after">nach „${esc(w.after)}“</span>` : ""}
+          </span>
+        </button>
+      </div>`;
   }
 
   _personLane(p, items) {
@@ -843,6 +889,10 @@ class HausmanagerCard extends HTMLElement {
     if (!slot) return;
     if (this._ui.pull) {
       this._renderPullSheet(slot);
+      return;
+    }
+    if (this._ui.next) {
+      this._renderNextSheet(slot);
       return;
     }
     const si = this._ui.sheet ? this._item(this._ui.sheet) : null;
@@ -975,6 +1025,52 @@ class HausmanagerCard extends HTMLElement {
           <div class="note">Die Aufgabe kommt heute in die Spalte und zählt mit den Punkten für heute. ${esc(
             word.charAt(0).toUpperCase() + word.slice(1)
           )} kommt sie dann nicht noch einmal.</div>
+        </div>
+      </div>`;
+  }
+
+  _renderNextSheet(slot) {
+    const w = ((this._board && this._board.waiting) || []).find((x) => x.id === this._ui.next);
+    if (!w) {
+      slot.innerHTML = "";
+      return;
+    }
+    const c = this._colors(FAMILY);
+    const meta = [w.category, `${w.duration} min`, plural(w.points, "Punkt", "Punkte"), this._waitingFor(w)];
+    const ids = (w.candidates || []).length ? w.candidates : this._persons().map((p) => p.id);
+    const people = ids
+      .map((id) => this._person(id))
+      .filter(Boolean)
+      .map((p) => {
+        const pc = this._colors(p.id);
+        return `
+          <button class="person press" data-act="release" data-id="${esc(w.id)}" data-person="${esc(p.id)}"
+            aria-label="${esc(`${p.name} macht es jetzt`)}" style="${laneStyle(pc)}">
+            <span class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</span>
+            <span class="pname">${esc(p.name)}</span>
+            <span class="caption"></span>
+          </button>`;
+      })
+      .join("");
+    const auto = this._board.auto_assign;
+    slot.innerHTML = `
+      <div class="modal">
+        <button class="scrim" data-act="close" aria-label="Schließen"></button>
+        <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(`${w.name} jetzt fällig machen`)}" style="${laneStyle(c)}">
+          <div class="dialog-head">
+            <span class="big-icon" aria-hidden="true">${this._icon(w)}</span>
+            <div class="grow"><h2>${esc(w.name)}</h2><div class="dialog-meta">${esc(meta.join(" · "))}</div></div>
+            <button class="round" data-act="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
+          </div>
+          <div class="group"><h3>Jetzt fällig: Wer macht es?</h3><div class="people">${people}</div></div>
+          <div class="actions">
+            <button class="action press" data-act="release" data-id="${esc(w.id)}" data-person="">
+              ${glyph(auto ? GLYPHS.sparkle : GLYPHS.house, { size: 20, stroke: 2 })}<span>${auto ? "Automatisch verteilen" : "Für alle"}</span>
+            </button>
+          </div>
+          <div class="note">${
+            w.after ? `Kommt nach „${esc(w.after)}“. ` : ""
+          }Sonst wird die Aufgabe von selbst fällig${w.ready_at ? ` (${esc(this._waitingFor(w))})` : ", sobald ihr Auslöser kommt"}.</div>
         </div>
       </div>`;
   }
@@ -1298,6 +1394,12 @@ class HausmanagerCard extends HTMLElement {
       case "pull-open":
         this._openPull(el.dataset.date, el.dataset.task);
         break;
+      case "next-open":
+        this._openNext(id);
+        break;
+      case "release":
+        this._release(id, el.dataset.person || null);
+        break;
       case "pull":
         this._pull(el.dataset.date, el.dataset.task, el.dataset.person);
         break;
@@ -1360,7 +1462,19 @@ class HausmanagerCard extends HTMLElement {
     clearTimeout(this._toastTimer);
     this._ui.toast = null;
     this._ui.sheet = null;
+    this._ui.next = null;
     this._ui.pull = { date, task };
+    this._renderToast();
+    this._renderSheet();
+    this._focusDialog("sheet");
+  }
+
+  _openNext(id) {
+    clearTimeout(this._toastTimer);
+    this._ui.toast = null;
+    this._ui.sheet = null;
+    this._ui.pull = null;
+    this._ui.next = id;
     this._renderToast();
     this._renderSheet();
     this._focusDialog("sheet");
@@ -1370,6 +1484,7 @@ class HausmanagerCard extends HTMLElement {
     clearTimeout(this._toastTimer);
     this._ui.toast = null;
     this._ui.pull = null;
+    this._ui.next = null;
     this._ui.sheet = id;
     this._renderToast();
     this._renderSheet();
@@ -1385,6 +1500,7 @@ class HausmanagerCard extends HTMLElement {
   _closeOverlays() {
     this._ui.sheet = null;
     this._ui.pull = null;
+    this._ui.next = null;
     this._ui.rules = false;
     this._ui.prefs = null;
     this._renderSheet();
@@ -1438,7 +1554,17 @@ class HausmanagerCard extends HTMLElement {
     if (!res || res.already_done) return;
     const p = this._person(person) || { name: "", color: FAMILY_COLOR };
     this._effects(res, p, rect);
-    this._toast(this._completeText(res, p), () => this._service("undo", { occurrence_id: id }));
+    this._toast(this._completeText(res, p) + this._followText(res), () => this._service("undo", { occurrence_id: id }));
+  }
+
+  // Was danach kommt, z. B. „ · danach: Brot schneiden bei Kim“
+  _followText(res) {
+    const list = res.follow_ups || [];
+    if (!list.length) return "";
+    const parts = list.map((f) =>
+      f.status === "open" ? (f.assignee ? `${f.name} bei ${this._nameOf(f.assignee)}` : `${f.name} für alle`) : f.name
+    );
+    return ` · danach: ${parts.join(", ")}`;
   }
 
   _completeText(res, p) {
@@ -1555,6 +1681,29 @@ class HausmanagerCard extends HTMLElement {
       `„${x.name}“ ist jetzt heute bei ${this._nameOf(person)}`,
       occId ? () => this._service("undo", { occurrence_id: occId }) : null
     );
+  }
+
+  async _release(id, person) {
+    const w = ((this._board && this._board.waiting) || []).find((x) => x.id === id);
+    if (!w) return;
+    this._ui.next = null;
+    this._renderSheet();
+    try {
+      await this._service("release", { occurrence_id: id, ...(person ? { person } : {}) });
+    } catch (err) {
+      this._toast(this._errorText(err));
+      return;
+    }
+    const announce = (item) => {
+      const who = item ? item.assignee : person;
+      this._toast(who ? `„${w.name}“ ist jetzt fällig bei ${this._nameOf(who)}` : `„${w.name}“ steht jetzt für alle an`, null, 3500);
+    };
+    const item = this._item(id);
+    if (item || person) announce(item);
+    else {
+      this._waiting = { id, announce, until: Date.now() + 3000 };
+      setTimeout(() => this._checkWaiting(true), 3000);
+    }
   }
 
   async _unpull(id) {

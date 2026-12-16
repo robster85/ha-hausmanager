@@ -26,6 +26,7 @@ from .models import (
     DEFAULT_CATEGORY,
     DEFAULT_COLOR,
     MAX_BUFFER,
+    MAX_THEN_WAIT,
     RHYTHMS,
     TIMES_OF_DAY,
     WEEK_PARITIES,
@@ -186,6 +187,19 @@ def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schem
             vol.Optional("trigger_hint", description=_suggest(c.trigger_hint if c else None)): sel.TextSelector(),
             vol.Optional("icon", description=_suggest(c.icon if c else None)): sel.IconSelector(),
             vol.Optional("start", description=_suggest(c.start if c else None)): sel.DateSelector(),
+            vol.Optional("then", description=_suggest(c.then if c else None)): sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    options=[o for o in _task_options(manager) if not c or o["value"] != c.id],
+                    multiple=True,
+                    mode=sel.SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            # Leer: die Folgeaufgaben warten, bis ein Auslöser sie freigibt
+            vol.Optional("then_wait", description=_suggest(c.then_wait if c else 0)): sel.NumberSelector(
+                sel.NumberSelectorConfig(
+                    min=0, max=MAX_THEN_WAIT, step=1, unit_of_measurement="min", mode=sel.NumberSelectorMode.BOX
+                )
+            ),
             vol.Required("active", default=c.active if c else True): sel.BooleanSelector(),
         }
     )
@@ -207,6 +221,11 @@ def _task_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "trigger_hint": (user_input.get("trigger_hint") or "").strip() or None,
         "icon": user_input.get("icon") or None,
         "start": user_input.get("start") or None,
+        "then": list(user_input.get("then") or []),
+        # Leer heißt: warten, bis ein Auslöser kommt. Ohne Folgeaufgaben spielt die Wartezeit keine Rolle
+        "then_wait": int(user_input["then_wait"])
+        if user_input.get("then_wait") is not None
+        else (None if user_input.get("then") else 0),
         "active": bool(user_input.get("active", True)),
     }
 

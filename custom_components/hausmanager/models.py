@@ -64,6 +64,16 @@ PLAN_MIN_DAYS = 7
 
 GEMS = ("Rubin", "Saphir", "Smaragd", "Amethyst", "Topas", "Diamant")
 
+# Vorlieben einer Person für eine Aufgabe. Ohne Angabe: noch nicht bewertet, zählt wie egal
+LIKE = "like"
+NEUTRAL = "neutral"
+DISLIKE = "dislike"
+PREFERENCES = (LIKE, NEUTRAL, DISLIKE)
+# Faktor auf das Verhältnis von Wochenlast zu Anteil: wer eine Aufgabe mag, bekommt sie etwas eher.
+# Die Faktoren einer Person werden auf ihren Durchschnitt 1 gebracht. Vorlieben ändern so nur,
+# welche Aufgaben jemand bekommt, nicht wie viel: Wer alles „lieber nicht“ wählt, ändert nichts.
+PREFERENCE_FACTOR = {LIKE: 0.8, NEUTRAL: 1.0, DISLIKE: 1.3}
+
 DEFAULT_COLOR = "#2196f3"
 DEFAULT_CATEGORY = "Allgemein"
 
@@ -94,6 +104,7 @@ class Person:
     load_calendar: str | None = None  # Kalender für Tage mit anderem Anteil
     load_keywords: list[str] = field(default_factory=list)  # Stichworte im Titel
     load_share: int = 100  # Anteil in Prozent des normalen an solchen Tagen
+    prefs: dict[str, str] = field(default_factory=dict)  # Aufgabe → like / neutral / dislike
 
     @classmethod
     def from_dict(cls, data: dict) -> Person:
@@ -211,6 +222,10 @@ def check_person(person: Person) -> None:
         raise ValueError("Der Kalender für besondere Tage muss eine calendar.*-Entität sein")
     if not all(isinstance(k, str) and k.strip() for k in person.load_keywords):
         raise ValueError("Stichworte dürfen nicht leer sein")
+    if not isinstance(person.prefs, dict) or not all(
+        isinstance(k, str) and v in PREFERENCES for k, v in person.prefs.items()
+    ):
+        raise ValueError("Vorlieben müssen like, neutral oder dislike sein")
 
 
 def _is_int(value: object) -> bool:
@@ -426,13 +441,27 @@ def matches_keyword(text: str | None, keywords: list[str]) -> bool:
     return any(k.strip().casefold() in text for k in keywords if k.strip())
 
 
+def preference_factors(prefs: dict[str, str], task_ids: Iterable[str]) -> dict[str, float]:
+    """Faktoren einer Person für die Aufgaben, die sie bekommen kann, im Durchschnitt 1."""
+    raw = {task_id: PREFERENCE_FACTOR[prefs.get(task_id, NEUTRAL)] for task_id in task_ids}
+    if not raw:
+        return {}
+    mean = sum(raw.values()) / len(raw)
+    return {task_id: value / mean for task_id, value in raw.items()}
+
+
 def pick_assignee(
-    candidates: list[str], loads: dict[str, float], shares: dict[str, float], duration: int
+    candidates: list[str],
+    loads: dict[str, float],
+    shares: dict[str, float],
+    duration: int,
+    factors: dict[str, float] | None = None,
 ) -> str | None:
     """Wer die Aufgabe bekommt: die Person mit der kleinsten Last im Verhältnis zum Anteil.
 
-    `loads` sind die Minuten der Woche, `shares` die Anteile (0 = nie). Bei
-    Gleichstand gewinnt die geringere Last, dann die Reihenfolge der Kandidaten.
+    `loads` sind die Minuten der Woche, `shares` die Anteile (0 = nie), `factors`
+    die Vorlieben (unter 1 = mag die Aufgabe). Bei Gleichstand gewinnt die
+    geringere Last, dann die Reihenfolge der Kandidaten.
     """
     best: tuple[float, float, int] | None = None
     chosen = None
@@ -441,7 +470,8 @@ def pick_assignee(
         if share <= 0:
             continue
         load = loads.get(person, 0)
-        key = ((load + duration) / share, load, index)
+        factor = factors.get(person, 1.0) if factors else 1.0
+        key = ((load + duration) / share * factor, load, index)
         if best is None or key < best:
             best, chosen = key, person
     return chosen

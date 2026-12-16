@@ -5,13 +5,14 @@
  * unten die Kacheln für Aufgaben „bei Bedarf“. Antippen öffnet die Aktionen,
  * der Kreis hakt ab, gedrückt halten und ziehen gibt eine Aufgabe ab.
  * „Morgen“ und „Übermorgen“ zeigen eine Vorschau, aus der man Aufgaben auf
- * heute vorziehen kann.
+ * heute vorziehen kann. „Vorlieben“ öffnet eine Bewertungsrunde: mag ich,
+ * egal oder lieber nicht, Aufgabe für Aufgabe.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.5.0";
+const CARD_VERSION = "0.6.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -37,7 +38,18 @@ const GLYPHS = {
   hourglass: "M6.5 3h11M6.5 21h11M8 3v2.5a4 4 0 0 0 1.7 3.3L12 10.5l2.3-1.7A4 4 0 0 0 16 5.5V3M8 21v-2.5a4 4 0 0 1 1.7-3.3L12 13.5l2.3 1.7a4 4 0 0 1 1.7 3.3V21",
   calendar: "M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4",
   pull: "M19 12H6M11 7l-5 5 5 5M20 5v14",
+  like: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9 9v1.5M15 9v1.5M8.2 13.8a4.6 4.6 0 0 0 7.6 0",
+  neutral: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9 9v1.5M15 9v1.5M8.5 15h7",
+  dislike: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9 9v1.5M15 9v1.5M8.2 16.4a4.6 4.6 0 0 1 7.6 0",
+  back: "M15 5l-7 7 7 7",
 };
+
+// Vorlieben: Reihenfolge der Knöpfe, Beschriftung, Farbe aus dem Thema
+const PREFS = [
+  { key: "like", label: "Mag ich", color: "good" },
+  { key: "neutral", label: "Egal", color: "muted" },
+  { key: "dislike", label: "Lieber nicht", color: "lateText" },
+];
 
 const GEMS = ["Rubin", "Saphir", "Smaragd", "Amethyst", "Topas", "Diamant"];
 const GEM_PAINT = {
@@ -95,7 +107,9 @@ ha-icon { display: flex; }
 h1 { margin: 2px 0 0; font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -0.015em; }
 h2 { margin: 0; font-size: 16px; font-weight: 600; }
 h3 { margin: 0; font-size: 14px; font-weight: 600; }
-.progress { display: flex; align-items: center; gap: 12px; flex: 0 1 460px; min-width: 220px; }
+.progress { display: flex; align-items: center; gap: 12px; flex: 0 1 600px; min-width: 220px; }
+.pills { display: flex; gap: 8px; flex: none; }
+@container board (max-width: 560px) { .progress { flex-wrap: wrap; flex-basis: 100%; } .pills { flex: 1 1 100%; } .pills .pill { flex: 1; text-align: center; } }
 .progress .label { font-size: 14px; color: var(--muted); white-space: nowrap; }
 .bar { flex: 1; height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .bar > div { height: 100%; border-radius: 999px; transition: width .4s ease; }
@@ -188,6 +202,32 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .who i { width: 8px; height: 8px; border-radius: 50%; background: var(--color); display: inline-block; }
 .moved { padding: 1px 6px; border-radius: 6px; background: var(--track); font-weight: 600; }
 .daily-note { font-size: 13.5px; line-height: 1.45; color: var(--muted); padding: 2px 4px 0; }
+.prefs-dialog { max-width: 620px; }
+.still, .still .dialog { animation: none; }
+.prefs-who { display: flex; align-items: center; gap: 10px; }
+.prefs-who .avatar { width: 40px; height: 40px; }
+.steps { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.steps .bar { height: 6px; }
+.rate { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 12px; border-radius: 20px;
+  background: var(--chip); text-align: center; animation: hmPop .3s ease-out; }
+.rate .big-icon { width: 72px; height: 72px; border-radius: 20px; --mdc-icon-size: 40px; }
+.rate .rname { font-size: 22px; line-height: 1.25; font-weight: 700; }
+.rate .rmeta { font-size: 14px; color: var(--muted); }
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.choice { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 112px;
+  padding: 12px 6px; border-radius: 18px; background: var(--chip); color: var(--fc); font-size: 15px; font-weight: 700; text-align: center; }
+.choice.on { background: var(--card); box-shadow: inset 0 0 0 3px var(--fc); }
+.prefs-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+.prefs-foot .action { flex: 0 1 auto; }
+.prow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.prow:last-child { border-bottom: 0; }
+.prow .ticon { width: 34px; height: 34px; background: var(--chip); color: var(--text); }
+.prow .pname-row { flex: 1; min-width: 0; font-size: 14.5px; line-height: 1.3; }
+.prow .pname-row small { display: block; font-size: 12px; color: var(--muted); }
+.faces { display: flex; gap: 4px; flex: none; }
+.face { width: 44px; height: 44px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.face.on { background: var(--fc); color: var(--onInk); }
+.ptally { font-size: 13.5px; color: var(--muted); }
 .notice { padding: 16px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 
 .layer { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
@@ -291,8 +331,9 @@ class HausmanagerCard extends HTMLElement {
     super();
     this._board = null;
     this._error = null;
-    // day: 0 heute, 1 morgen, 2 übermorgen; pull: offenes „Heute vorziehen“ ({ date, task })
-    this._ui = { sheet: null, pull: null, day: 0, rules: false, toast: null, cele: null, fx: null };
+    // day: 0 heute, 1 morgen, 2 übermorgen; pull: offenes „Heute vorziehen“ ({ date, task });
+    // prefs: Bewertungsrunde ({ step: who | rate | list, person, queue, pos, data, shown })
+    this._ui = { sheet: null, pull: null, day: 0, rules: false, prefs: null, toast: null, cele: null, fx: null };
     this._fxCount = 0;
     this._press = null;
     this._drag = null;
@@ -519,7 +560,7 @@ class HausmanagerCard extends HTMLElement {
     const host = document.createElement("div");
     host.setAttribute("data-hausmanager-layer", "");
     const shadow = host.attachShadow({ mode: "open" });
-    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
+    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="prefs"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
     document.body.appendChild(host);
     this._layerHost = host;
     this._layer = shadow.querySelector(".layer");
@@ -539,6 +580,7 @@ class HausmanagerCard extends HTMLElement {
     this._renderBoard();
     this._renderSheet();
     this._renderRules();
+    this._renderPrefs();
     this._renderToast();
     this._renderCele();
   }
@@ -579,7 +621,10 @@ class HausmanagerCard extends HTMLElement {
         <div class="progress">
           <span class="label">${doneCount} von ${items.length} erledigt</span>
           <div class="bar"><div style="width:${pct(doneCount, items.length)};background:${t.good}"></div></div>
-          <button class="pill press" data-act="rules">Punkte-Regeln</button>
+          <div class="pills">
+            <button class="pill press" data-act="prefs">Vorlieben</button>
+            <button class="pill press" data-act="rules">Punkte-Regeln</button>
+          </div>
         </div>
       </header>
       ${this._dayBar(items)}
@@ -997,6 +1042,197 @@ class HausmanagerCard extends HTMLElement {
       </div>`;
   }
 
+  // ------------------------------------------------------------- Vorlieben
+
+  async _openPrefs() {
+    clearTimeout(this._toastTimer);
+    Object.assign(this._ui, { toast: null, sheet: null, pull: null, rules: false });
+    this._ui.prefs = { step: "who", data: null, shown: false };
+    this._renderToast();
+    this._renderSheet();
+    this._renderRules();
+    this._renderPrefs();
+    this._focusDialog("prefs");
+    try {
+      const res = await this._hass.callWS({ type: "hausmanager/preferences" });
+      if (!this._ui.prefs) return;
+      this._ui.prefs.data = (res && res.persons) || [];
+    } catch (err) {
+      if (!this._ui.prefs) return;
+      this._ui.prefs.error = this._errorText(err);
+    }
+    this._renderPrefs();
+    this._focusDialog("prefs");
+  }
+
+  _prefsOf(id) {
+    const st = this._ui.prefs;
+    return (st && st.data && st.data.find((p) => p.id === id)) || null;
+  }
+
+  _prefsPerson(id) {
+    const st = this._ui.prefs;
+    const p = this._prefsOf(id);
+    if (!st || !p) return;
+    // Erst was noch offen ist, danach die Liste zum Ändern
+    const queue = p.tasks.filter((t) => !t.preference).map((t) => t.task_id);
+    Object.assign(st, { person: id, queue, pos: 0, finished: false, step: queue.length ? "rate" : "list" });
+    this._renderPrefs();
+    this._focusDialog("prefs");
+  }
+
+  _prefsStep(step) {
+    const st = this._ui.prefs;
+    if (!st) return;
+    st.step = step;
+    if (step === "who") st.person = null;
+    this._renderPrefs();
+    this._focusDialog("prefs");
+  }
+
+  _prefsBack() {
+    const st = this._ui.prefs;
+    if (!st || st.step !== "rate" || st.pos === 0) return;
+    st.pos -= 1;
+    this._renderPrefs();
+  }
+
+  async _prefsSet(taskId, pref) {
+    const st = this._ui.prefs;
+    const p = st && this._prefsOf(st.person);
+    const task = p && p.tasks.find((t) => t.task_id === taskId);
+    if (!task || !PREFS.some((x) => x.key === pref)) return;
+    const before = task.preference;
+    task.preference = pref;
+    if (st.step === "rate") {
+      st.pos += 1;
+      if (st.pos >= st.queue.length) {
+        st.step = "list";
+        st.finished = true;
+      }
+    }
+    this._renderPrefs();
+    this._focusDialog("prefs");
+    try {
+      await this._service("set_preference", { person: p.id, task_id: taskId, preference: pref });
+    } catch (err) {
+      task.preference = before;
+      this._renderPrefs();
+      this._toast(this._errorText(err));
+    }
+  }
+
+  _prefsFaces(task) {
+    const t = THEMES[this._dark ? "dark" : "light"];
+    return PREFS.map((x) => {
+      const on = task.preference === x.key;
+      return `<button class="face press${on ? " on" : ""}" data-act="prefs-set" data-task="${esc(task.task_id)}" data-pref="${x.key}"
+        aria-label="${esc(`${task.name}: ${x.label}`)}" aria-pressed="${on}" style="--fc:${t[x.color]}">${glyph(GLYPHS[x.key], { size: 24, stroke: 1.9 })}</button>`;
+    }).join("");
+  }
+
+  _renderPrefs() {
+    const slot = this._slots && this._slots.prefs;
+    if (!slot) return;
+    const st = this._ui.prefs;
+    if (!st) {
+      slot.innerHTML = "";
+      return;
+    }
+    const t = THEMES[this._dark ? "dark" : "light"];
+    const old = slot.querySelector(".dialog");
+    const scroll = old ? old.scrollTop : 0;
+    // Neue Daten zeichnen den Dialog neu: der Fokus bleibt drin, sonst geht Escape ins Leere
+    const active = this._layer && this._layer.getRootNode().activeElement;
+    const hadFocus = !!(active && slot.contains(active));
+    const p = st.person ? this._prefsOf(st.person) : null;
+    const c = this._colors(p ? p.id : FAMILY);
+    const close = `<button class="round" data-act="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>`;
+    const who = p
+      ? `<div class="prefs-who grow"><span class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</span><h2>${esc(p.name)}</h2></div>`
+      : `<h2 class="grow">Vorlieben</h2>`;
+    let body = "";
+    if (st.error) {
+      body = `<div class="note">${esc(st.error)}</div>`;
+    } else if (!st.data) {
+      body = `<div class="note">Lade …</div>`;
+    } else if (st.step === "who" || !p) {
+      const people = st.data
+        .map((x) => {
+          const pc = this._colors(x.id);
+          const open = x.tasks.filter((y) => !y.preference).length;
+          const caption = !x.tasks.length ? "nichts zu bewerten" : open ? `${open} offen` : "fertig";
+          return `
+            <button class="person press" data-act="prefs-person" data-person="${esc(x.id)}" ${x.tasks.length ? "" : "disabled"}
+              aria-label="${esc(`${x.name}, ${caption}`)}" style="${laneStyle(pc)}">
+              <span class="avatar" aria-hidden="true">${esc(x.name.charAt(0))}</span>
+              <span class="pname">${esc(x.name)}</span>
+              <span class="caption">${esc(caption)}</span>
+            </button>`;
+        })
+        .join("");
+      body = `
+        <div class="rule-text" style="padding-top:0">Für jede Aufgabe: mag ich, egal oder lieber nicht. Wer etwas mag, bekommt es etwas eher.
+          Das ändert nur, welche Aufgaben jemand bekommt, nicht wie viele.</div>
+        <div class="group"><h3>Wer bewertet?</h3><div class="people">${people}</div></div>`;
+    } else if (st.step === "rate") {
+      const task = p.tasks.find((y) => y.task_id === st.queue[st.pos]);
+      const n = st.queue.length;
+      const meta = [task.category, `${task.duration} min`];
+      if (!task.active) meta.push("gerade pausiert");
+      const choices = PREFS.map(
+        (x) => `
+          <button class="choice press${task.preference === x.key ? " on" : ""}" data-act="prefs-set" data-task="${esc(task.task_id)}"
+            data-pref="${x.key}" style="--fc:${t[x.color]}">${glyph(GLYPHS[x.key], { size: 44, stroke: 1.7 })}${x.label}</button>`
+      ).join("");
+      body = `
+        <div class="steps"><span>${st.pos + 1} von ${n}</span><div class="bar"><div style="width:${pct(st.pos, n)};background:var(--color)"></div></div></div>
+        <div class="rate">
+          <span class="big-icon" aria-hidden="true">${this._icon(task)}</span>
+          <span class="rname">${esc(task.name)}</span>
+          <span class="rmeta">${esc(meta.join(" · "))}</span>
+        </div>
+        <div class="choices">${choices}</div>
+        <div class="prefs-foot">
+          <button class="action press" data-act="prefs-back" ${st.pos ? "" : "disabled"}>${glyph(GLYPHS.back, { size: 19 })}Zurück</button>
+          <button class="action press" data-act="prefs-list">Alle ansehen</button>
+        </div>`;
+    } else {
+      const count = (k) => p.tasks.filter((y) => y.preference === k).length;
+      const rows = p.tasks
+        .map(
+          (y) => `
+            <div class="prow">
+              <span class="ticon" aria-hidden="true">${this._icon(y)}</span>
+              <span class="pname-row">${esc(y.name)}<small>${esc([y.category, y.active ? "" : "gerade pausiert"].filter(Boolean).join(" · "))}</small></span>
+              <span class="faces" role="group" aria-label="${esc(y.name)}">${this._prefsFaces(y)}</span>
+            </div>`
+        )
+        .join("");
+      body = `
+        ${st.finished ? `<div class="done-text">Geschafft, alle bewertet! Hier lässt sich jederzeit etwas ändern.</div>` : ""}
+        <div class="ptally">${count("like")} mag ich · ${count("neutral")} egal · ${count("dislike")} lieber nicht</div>
+        <div>${rows}</div>
+        <div class="prefs-foot">
+          <button class="action press" data-act="prefs-who">${glyph(GLYPHS.back, { size: 19 })}Andere Person</button>
+          <button class="action press" data-act="close">${glyph(GLYPHS.check, { size: 19 })}Fertig</button>
+        </div>`;
+    }
+    const still = st.shown ? " still" : "";
+    st.shown = true;
+    slot.innerHTML = `
+      <div class="modal${still}">
+        <button class="scrim" data-act="close" aria-label="Schließen"></button>
+        <div class="dialog prefs-dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="Vorlieben" style="${laneStyle(c)}">
+          <div class="dialog-head" style="align-items:center">${who}${close}</div>
+          ${body}
+        </div>
+      </div>`;
+    const dialog = slot.querySelector(".dialog");
+    if (dialog && st.step === "list") dialog.scrollTop = scroll;
+    if (dialog && hadFocus) dialog.focus({ preventScroll: true });
+  }
+
   _renderToast() {
     const slot = this._slots && this._slots.toast;
     if (!slot) return;
@@ -1079,6 +1315,24 @@ class HausmanagerCard extends HTMLElement {
         this._renderRules();
         this._focusDialog("rules");
         break;
+      case "prefs":
+        this._openPrefs();
+        break;
+      case "prefs-person":
+        this._prefsPerson(el.dataset.person);
+        break;
+      case "prefs-set":
+        this._prefsSet(el.dataset.task, el.dataset.pref);
+        break;
+      case "prefs-back":
+        this._prefsBack();
+        break;
+      case "prefs-list":
+        this._prefsStep("list");
+        break;
+      case "prefs-who":
+        this._prefsStep("who");
+        break;
       case "close":
         this._closeOverlays();
         break;
@@ -1132,8 +1386,10 @@ class HausmanagerCard extends HTMLElement {
     this._ui.sheet = null;
     this._ui.pull = null;
     this._ui.rules = false;
+    this._ui.prefs = null;
     this._renderSheet();
     this._renderRules();
+    this._renderPrefs();
   }
 
   _toast(text, undo = null, ms = 5000) {

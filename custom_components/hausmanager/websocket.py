@@ -2,7 +2,8 @@
 
 Die Karte abonniert die Anzeigedaten und bekommt nach jeder Änderung den neuen
 Stand. Abhaken läuft ebenfalls hierüber, damit die Karte die Effekte (Stern,
-Bonusstern, Edelstein, Level) direkt als Antwort bekommt. Alle Befehle stehen
+Bonusstern, Edelstein, Level) direkt als Antwort bekommt. Die Vorlieben holt
+die Karte nur, wenn die Bewertungsrunde offen ist. Alle Befehle stehen
 jedem angemeldeten Benutzer offen, auch ohne Adminrechte.
 """
 
@@ -24,6 +25,7 @@ from .manager import HausmanagerError, HausmanagerManager
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_board_subscribe)
     websocket_api.async_register_command(hass, ws_complete)
+    websocket_api.async_register_command(hass, ws_preferences)
 
 
 # Schon während der Einrichtung, damit das Signal am Ende von async_setup_entry den Stand liefert
@@ -77,3 +79,14 @@ async def ws_complete(hass: HomeAssistant, connection: websocket_api.ActiveConne
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], effects)
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hausmanager/preferences"})
+@callback
+def ws_preferences(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Für die Bewertungsrunde: pro Person die Aufgaben, bei denen eine Vorliebe zählt."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    connection.send_result(msg["id"], {"persons": manager.preferences()})

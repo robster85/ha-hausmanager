@@ -252,6 +252,37 @@ def test_pick_assignee_ties_and_exclusions():
     assert m.pick_assignee([], {}, {}, 5) is None
 
 
+def test_preference_factors_average_one():
+    tasks = ["a", "b", "c", "d"]
+    assert m.preference_factors({}, tasks) == dict.fromkeys(tasks, 1.0)
+    assert m.preference_factors({"a": "like"}, []) == {}
+    # Alles „lieber nicht“ ändert nichts
+    assert m.preference_factors(dict.fromkeys(tasks, "dislike"), tasks) == pytest.approx(dict.fromkeys(tasks, 1.0))
+    factors = m.preference_factors({"a": "like", "b": "dislike", "c": "neutral"}, tasks)
+    assert sum(factors.values()) / len(factors) == pytest.approx(1.0)
+    assert factors["a"] < factors["c"] == factors["d"] < factors["b"]
+    # Vorlieben für Aufgaben, die die Person nicht bekommen kann, zählen nicht
+    assert m.preference_factors({"x": "like"}, ["a", "b"]) == {"a": 1.0, "b": 1.0}
+
+
+def test_pick_assignee_with_preferences():
+    loads = {"alex": 0.0, "kim": 0.0}
+    shares = {"alex": 100.0, "kim": 100.0}
+    # Wer mag, bekommt die Aufgabe bei gleicher Last
+    assert m.pick_assignee(["alex", "kim"], loads, shares, 10, {"alex": 1.2, "kim": 0.9}) == "kim"
+    # Die Wochenlast bleibt die Hauptregel: bei deutlich mehr Last bekommt sie trotzdem jemand anderes
+    assert m.pick_assignee(["alex", "kim"], {"alex": 0.0, "kim": 60.0}, shares, 10, {"alex": 1.2, "kim": 0.9}) == "alex"
+    assert m.pick_assignee(["alex", "kim"], loads, shares, 10, None) == "alex"
+
+
+def test_person_preferences_are_checked():
+    person = m.Person(id="alex", name="Alex", prefs={"a": "like", "b": "neutral", "c": "dislike"})
+    m.check_person(person)
+    with pytest.raises(ValueError, match="Vorlieben"):
+        m.check_person(m.Person(id="alex", name="Alex", prefs={"a": "love"}))
+    assert m.Person.from_dict({"id": "kim", "name": "Kim"}).prefs == {}
+
+
 @pytest.mark.parametrize(
     "bad",
     [

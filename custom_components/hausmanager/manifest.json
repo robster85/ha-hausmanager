@@ -16,5 +16,5 @@
   "issue_tracker": "https://github.com/robster85/ha-hausmanager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

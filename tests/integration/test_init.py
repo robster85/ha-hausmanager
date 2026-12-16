@@ -282,6 +282,7 @@ async def test_actions_file_is_valid(hass: HomeAssistant) -> None:
         "assign",
         "trigger",
         "pull",
+        "set_preference",
         "generate",
         "auto_assign",
         "set_person",

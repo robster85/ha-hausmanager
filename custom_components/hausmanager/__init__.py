@@ -35,6 +35,7 @@ from .const import (
     ATTR_PERSON,
     ATTR_PERSON_ID,
     ATTR_PERSONS,
+    ATTR_PREFERENCE,
     ATTR_TASK_ID,
     ATTR_TASKS,
     CARD_DIR,
@@ -52,6 +53,7 @@ from .const import (
     SERVICE_REMOVE_PERSON,
     SERVICE_REMOVE_TASK,
     SERVICE_SET_PERSON,
+    SERVICE_SET_PREFERENCE,
     SERVICE_SET_TASK,
     SERVICE_SKIP,
     SERVICE_TRIGGER,
@@ -61,7 +63,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .manager import HausmanagerError, HausmanagerManager
-from .models import MAX_BUFFER, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+from .models import MAX_BUFFER, PREFERENCES, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -84,6 +86,7 @@ PERSON_FIELDS = {
     vol.Optional("load_calendar"): vol.Any(None, cv.entity_domain("calendar")),
     vol.Optional("load_keywords"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("load_share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
+    vol.Optional("prefs"): {cv.string: vol.In(PREFERENCES)},
 }
 
 TASK_FIELDS = {
@@ -222,6 +225,10 @@ def _register_services(hass: HomeAssistant) -> None:
         occ = await _run(_manager(hass).async_pull(data[ATTR_TASK_ID], data.get(ATTR_DAY), data.get(ATTR_PERSON)))
         return {"occurrence_id": occ.id, "pulled_from": occ.pulled_from}
 
+    async def set_preference(call: ServiceCall) -> None:
+        data = call.data
+        await _run(_manager(hass).async_set_preference(data[ATTR_PERSON], data[ATTR_TASK_ID], data[ATTR_PREFERENCE]))
+
     async def generate(call: ServiceCall) -> ServiceResponse:
         return {"created": await _run(_manager(hass).async_generate())}
 
@@ -271,6 +278,15 @@ def _register_services(hass: HomeAssistant) -> None:
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
     register(
         SERVICE_PULL, pull, {vol.Required(ATTR_TASK_ID): cv.string, vol.Optional(ATTR_DAY): cv.date, **person}, optional
+    )
+    register(
+        SERVICE_SET_PREFERENCE,
+        set_preference,
+        {
+            vol.Required(ATTR_PERSON): cv.string,
+            vol.Required(ATTR_TASK_ID): cv.string,
+            vol.Required(ATTR_PREFERENCE): vol.In(PREFERENCES),
+        },
     )
     register(SERVICE_GENERATE, generate, {}, optional)
     register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)

@@ -42,6 +42,7 @@ from .models import (
     OPEN,
     PLAN_HISTORY_DAYS,
     PLAN_MIN_DAYS,
+    PREFERENCES,
     SEASON_WEEKS,
     SKIPPED,
     Occurrence,
@@ -60,6 +61,7 @@ from .models import (
     matches_keyword,
     pick_assignee,
     planned_points,
+    preference_factors,
     round_half_up,
     score_week,
     targets_for,
@@ -81,6 +83,7 @@ PERSON_FIELDS = {
     "load_calendar",
     "load_keywords",
     "load_share",
+    "prefs",
 }
 TASK_FIELDS = {
     "id",
@@ -556,6 +559,8 @@ class HausmanagerManager:
         del self.tasks[task_id]
         for occ_id in [o.id for o in self.occurrences.values() if o.task_id == task_id]:
             del self.occurrences[occ_id]
+        for person in self.persons.values():
+            person.prefs.pop(task_id, None)
         await self._commit()
 
     async def async_import(self, persons: list[dict], tasks: list[dict]) -> dict[str, int]:
@@ -574,6 +579,67 @@ class HausmanagerManager:
             raise
         await self._commit()
         return counts
+
+    # --------------------------------------------------------------- Vorlieben
+
+    def rateable(self, person_id: str) -> list[Task]:
+        """Aufgaben, die die Automatik dieser Person geben kann: nur dort zählt eine Vorliebe."""
+        return [
+            task
+            for task in self.tasks.values()
+            if self._initial_assignee(task) is None and person_id in self._candidates(task)
+        ]
+
+    def preferences(self) -> list[dict[str, Any]]:
+        """Für die Bewertungsrunde der Karte: pro Person die Aufgaben mit ihrer Vorliebe (None = offen)."""
+        result = []
+        for person in self.persons.values():
+            tasks = sorted(self.rateable(person.id), key=lambda t: (t.category.casefold(), t.name.casefold()))
+            result.append(
+                {
+                    "id": person.id,
+                    "name": person.name,
+                    "color": person.color,
+                    "tasks": [
+                        {
+                            "task_id": task.id,
+                            "name": task.name,
+                            "category": task.category,
+                            "icon": task.icon,
+                            "duration": task.duration,
+                            "active": task.active,
+                            "preference": person.prefs.get(task.id),
+                        }
+                        for task in tasks
+                    ],
+                }
+            )
+        return result
+
+    async def async_set_preference(self, person_id: str, task_id: str, preference: str | None) -> None:
+        """Vorliebe setzen (like, neutral, dislike); None nimmt die Bewertung zurück."""
+        if not person_id:
+            raise HausmanagerError("Die Person fehlt")
+        self._check_person(person_id)
+        task = self.get_task(task_id)
+        person = self.persons[person_id]
+        if preference is not None and preference not in PREFERENCES:
+            raise HausmanagerError("Die Vorliebe muss like, neutral oder dislike sein")
+        if task not in self.rateable(person_id):
+            raise HausmanagerError(
+                f"{person.name} bekommt „{task.name}“ nie automatisch, eine Vorliebe ändert daran nichts"
+            )
+        if preference is None:
+            person.prefs.pop(task_id, None)
+        else:
+            person.prefs[task_id] = preference
+        await self._commit()
+
+    def _preference_factor(self, person_id: str, task: Task) -> float:
+        person = self.persons[person_id]
+        if not person.prefs:
+            return 1.0
+        return preference_factors(person.prefs, (t.id for t in self.rateable(person_id))).get(task.id, 1.0)
 
     # ------------------------------------------------------------------ Termine
 
@@ -1054,7 +1120,8 @@ class HausmanagerManager:
         candidates = [p for p in (task.eligible or list(self.persons)) if p in self.persons]
         if window is not None:
             candidates = [p for p in candidates if not is_busy(busy.get(p, []), *window, self.persons[p].buffer)]
-        return pick_assignee(candidates, loads, shares, task.duration)
+        factors = {p: self._preference_factor(p, task) for p in candidates}
+        return pick_assignee(candidates, loads, shares, task.duration, factors)
 
     def _week_loads(self, day: date) -> dict[str, float]:
         """Minuten pro Person in der Woche von `day`: offen Zugeteiltes plus Erledigtes."""

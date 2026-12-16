@@ -230,6 +230,13 @@
         "afternoon": "Afternoon",
         "evening": "Evening"
       }
+    },
+    "preference": {
+      "options": {
+        "like": "Like",
+        "neutral": "Don't mind",
+        "dislike": "Rather not"
+      }
     }
   },
   "services": {
@@ -331,6 +338,24 @@
         }
       }
     },
+    "set_preference": {
+      "name": "Set preference",
+      "description": "How much a person likes a task. Automatic assignment gives liked tasks a little more often; it only changes which tasks someone gets, not how many.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "Person ID."
+        },
+        "task_id": {
+          "name": "Task",
+          "description": "Task ID."
+        },
+        "preference": {
+          "name": "Preference",
+          "description": "Like, don't mind or rather not."
+        }
+      }
+    },
     "generate": {
       "name": "Create daily plan",
       "description": "Creates the to-do items due today. Otherwise runs automatically at midnight."
@@ -382,6 +407,10 @@
         "load_share": {
           "name": "Share on special days",
           "description": "Percent of the normal share, e.g. 50 % means half as much."
+        },
+        "prefs": {
+          "name": "Preferences",
+          "description": "Task ID to like, neutral or dislike. Replaces all preferences of the person."
         }
       }
     },

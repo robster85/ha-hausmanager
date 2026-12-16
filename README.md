@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.5.0. Vorlieben und eine Wochenplanung sind geplant.
+> Status: frühe Version 0.6.0. Eine Pflege-Ansicht und eine Wochenplanung sind geplant.
 
 ## Installation
 
@@ -67,6 +67,7 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
 - **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.
+- **Vorlieben:** eine Bewertungsrunde pro Person, Aufgabe für Aufgabe mit „mag ich“, „egal“ oder „lieber nicht“, danach eine Liste zum Ändern.
 - **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
 - **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
@@ -106,6 +107,8 @@ Die Automatik läuft beim Einschalten, nach dem Anlegen neuer Termine und mit `h
 | Nachmittags | 14:00–18:00 |
 | Abends | 18:00–21:00 |
 
+**Vorlieben:** Jede Person kann Aufgaben mit „mag ich“, „egal“ oder „lieber nicht“ bewerten (auf der Karte unter „Vorlieben“ oder mit `hausmanager.set_preference`). Die Automatik rechnet das Verhältnis aus Wochenlast und Anteil mal einen Faktor: 0,8 für „mag ich“, 1,0 für „egal“, 1,3 für „lieber nicht“. Die Faktoren einer Person werden auf ihren Durchschnitt 1 gebracht. Vorlieben ändern also nur, welche Aufgaben jemand bekommt, nicht wie viele: Wer alles mit „lieber nicht“ bewertet, bekommt genauso viel wie vorher. Die Wochenlast bleibt die Hauptregel. Bewerten lässt sich nur, was die Automatik der Person geben kann.
+
 **Besondere Tage:** Pro Person lassen sich ein Kalender und Stichworte angeben. Steht an einem Tag ein Termin darin, dessen Titel eines der Stichworte enthält, gilt an diesem Tag ein anderer Anteil, angegeben in Prozent des normalen (z. B. 50 % an Tagen nach einem Nachtdienst). Groß- und Kleinschreibung spielen keine Rolle.
 
 Anteile, Kalender und Stichworte erscheinen in keiner Entität und in keinem Attribut.
@@ -136,6 +139,7 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe. Mit `manual: false` gilt er wieder als automatisch zugeteilt |
 | `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück |
 | `hausmanager.pull` | Aufgabe, die in den nächsten Tagen ansteht (`day`, ohne Angabe der nächste Tag bis eine Woche voraus), auf heute vorziehen, optional für eine Person. An ihrem Tag entsteht dann kein neuer Termin. Tägliche Aufgaben gehen nicht. Gibt `occurrence_id` zurück |
+| `hausmanager.set_preference` | Vorliebe einer Person für eine Aufgabe setzen: `like`, `neutral` oder `dislike` |
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
 | `hausmanager.auto_assign` | Offene Termine ohne Person jetzt verteilen, auch wenn die Automatik aus ist; gibt `assigned` zurück |
 | `hausmanager.set_person` / `remove_person` | Person anlegen, ändern oder entfernen |
@@ -189,7 +193,7 @@ data:
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück.
+Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe.
 
 ## Daten
 

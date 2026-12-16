@@ -230,6 +230,13 @@
         "afternoon": "Nachmittags",
         "evening": "Abends"
       }
+    },
+    "preference": {
+      "options": {
+        "like": "Mag ich",
+        "neutral": "Egal",
+        "dislike": "Lieber nicht"
+      }
     }
   },
   "services": {
@@ -331,6 +338,24 @@
         }
       }
     },
+    "set_preference": {
+      "name": "Vorliebe setzen",
+      "description": "Wie gern eine Person eine Aufgabe macht. Die Automatik gibt Beliebtes etwas eher; das ändert nur, welche Aufgaben jemand bekommt, nicht wie viele.",
+      "fields": {
+        "person": {
+          "name": "Person",
+          "description": "ID der Person."
+        },
+        "task_id": {
+          "name": "Aufgabe",
+          "description": "ID der Aufgabe."
+        },
+        "preference": {
+          "name": "Vorliebe",
+          "description": "Mag ich, egal oder lieber nicht."
+        }
+      }
+    },
     "generate": {
       "name": "Tagesplan erzeugen",
       "description": "Legt die heute fälligen Termine an. Läuft sonst automatisch um Mitternacht."
@@ -382,6 +407,10 @@
         "load_share": {
           "name": "Anteil an besonderen Tagen",
           "description": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
+        },
+        "prefs": {
+          "name": "Vorlieben",
+          "description": "Aufgaben-ID zu like, neutral oder dislike. Ersetzt alle Vorlieben der Person."
         }
       }
     },

@@ -67,6 +67,25 @@ pull:
     person:
       selector:
         text:
+set_preference:
+  fields:
+    person:
+      required: true
+      selector:
+        text:
+    task_id:
+      required: true
+      selector:
+        text:
+    preference:
+      required: true
+      selector:
+        select:
+          translation_key: preference
+          options:
+            - like
+            - neutral
+            - dislike
 generate:
 auto_assign:
 set_person:
@@ -125,6 +144,10 @@ set_person:
           step: 5
           unit_of_measurement: "%"
           mode: box
+    prefs:
+      example: '{"beispiel_aufgabe": "like"}'
+      selector:
+        object:
 remove_person:
   fields:
     person_id:

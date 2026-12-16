@@ -55,6 +55,18 @@ trigger:
     person:
       selector:
         text:
+pull:
+  fields:
+    task_id:
+      required: true
+      selector:
+        text:
+    day:
+      selector:
+        date:
+    person:
+      selector:
+        text:
 generate:
 auto_assign:
 set_person:

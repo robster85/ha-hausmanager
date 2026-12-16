@@ -28,6 +28,7 @@ from homeassistant.loader import async_get_integration
 
 from . import websocket
 from .const import (
+    ATTR_DAY,
     ATTR_DAYS,
     ATTR_MANUAL,
     ATTR_OCCURRENCE_ID,
@@ -47,6 +48,7 @@ from .const import (
     SERVICE_GENERATE,
     SERVICE_IMPORT_DATA,
     SERVICE_POSTPONE,
+    SERVICE_PULL,
     SERVICE_REMOVE_PERSON,
     SERVICE_REMOVE_TASK,
     SERVICE_SET_PERSON,
@@ -215,6 +217,11 @@ def _register_services(hass: HomeAssistant) -> None:
         occ = await _run(_manager(hass).async_trigger(call.data[ATTR_TASK_ID], call.data.get(ATTR_PERSON)))
         return {"occurrence_id": occ.id}
 
+    async def pull(call: ServiceCall) -> ServiceResponse:
+        data = call.data
+        occ = await _run(_manager(hass).async_pull(data[ATTR_TASK_ID], data.get(ATTR_DAY), data.get(ATTR_PERSON)))
+        return {"occurrence_id": occ.id, "pulled_from": occ.pulled_from}
+
     async def generate(call: ServiceCall) -> ServiceResponse:
         return {"created": await _run(_manager(hass).async_generate())}
 
@@ -262,6 +269,9 @@ def _register_services(hass: HomeAssistant) -> None:
     register(SERVICE_SKIP, skip, occ)
     register(SERVICE_ASSIGN, assign, {**occ, **person, vol.Optional(ATTR_MANUAL, default=True): cv.boolean})
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
+    register(
+        SERVICE_PULL, pull, {vol.Required(ATTR_TASK_ID): cv.string, vol.Optional(ATTR_DAY): cv.date, **person}, optional
+    )
     register(SERVICE_GENERATE, generate, {}, optional)
     register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)
     register(SERVICE_SET_PERSON, set_person, {vol.Optional(ATTR_PERSON_ID): cv.string, **PERSON_FIELDS}, optional)

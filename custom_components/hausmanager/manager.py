@@ -25,12 +25,15 @@ from .const import (
     EVENT_TASK_UNDONE,
     FAMILY_LIST,
     KEEP_DONE_DAYS,
+    PREVIEW_DAYS,
+    PULL_MAX_DAYS,
     RELOAD_DELAY,
     SIGNAL_BOARD,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
 from .models import (
+    DAILY,
     DONE,
     MAX_BUFFER,
     NO_TARGETS,
@@ -98,6 +101,9 @@ TASK_FIELDS = {
     "active",
 }
 
+
+# Felder eines Termins, die das Vorziehen ändert und Rückgängig wiederherstellt
+PULL_SNAPSHOT = ("due", "prev_due", "assignee", "manual", "pulled_from", "pull_prev")
 
 # Was die Karte vom Stand einer Person bekommt
 BOARD_STANDING = (
@@ -324,6 +330,12 @@ class HausmanagerManager:
             ),
             key=lambda t: t["name"].casefold(),
         )
+        upcoming = []
+        for offset in range(1, PREVIEW_DAYS + 1):
+            day = today + timedelta(days=offset)
+            upcoming.append(
+                {"date": day.isoformat(), "tasks": [self._preview_item(task, occ) for task, occ in self.upcoming(day)]}
+            )
         return {
             "loaded": True,
             "auto_assign": self.auto_assign,
@@ -333,6 +345,7 @@ class HausmanagerManager:
             "season_weeks": SEASON_WEEKS,
             "persons": persons,
             "items": items,
+            "upcoming": upcoming,
             "on_demand": on_demand,
         }
 
@@ -348,7 +361,8 @@ class HausmanagerManager:
             "points": task.points,
             "time_of_day": task.time_of_day,
             "due": occ.due,
-            "late": max(0, (today - date.fromisoformat(occ.due)).days),
+            # Vorgezogenes und nicht Erledigtes ist erst ab seinem eigentlichen Tag überfällig
+            "late": max(0, (today - date.fromisoformat(max(occ.due, occ.pulled_from or occ.due))).days),
             "status": occ.status,
             "assignee": occ.assignee,
             "done_by": occ.done_by,
@@ -359,7 +373,58 @@ class HausmanagerManager:
             "postponed": occ.postponed,
             "can_postpone": can_postpone(task, occ, 1),
             "max_postpone_days": task.max_postpone_days,
+            "pulled_from": occ.pulled_from,
         }
+
+    def _preview_item(self, task: Task, occ: Occurrence | None) -> dict[str, Any]:
+        return {
+            "task_id": task.id,
+            "name": task.name,
+            "category": task.category,
+            "icon": task.icon,
+            "duration": task.duration,
+            "points": task.points,
+            "time_of_day": task.time_of_day,
+            # Feste Zuständigkeit; was die Automatik verteilt, steht erst am Tag selbst fest
+            "assignee": occ.assignee if occ else self._initial_assignee(task),
+            "occurrence_id": occ.id if occ else None,
+            "postponed": occ is not None,
+            "daily": task.rhythm == DAILY,
+            "pullable": occ is not None or task.rhythm != DAILY,
+            "candidates": self._candidates(task),
+        }
+
+    def upcoming(self, day: date) -> list[tuple[Task, Occurrence | None]]:
+        """Was an einem kommenden Tag voraussichtlich ansteht.
+
+        Neue Termine nach Rhythmus, dazu Termine, die auf diesen Tag aufgeschoben
+        sind (mit Termin). Was bis dahin offen bleibt, steht weiter heute an und
+        fehlt hier. Monatliche und längere Aufgaben erscheinen nur am ersten Tag.
+        """
+        today = self.today()
+        if day <= today:
+            return []
+        iso = day.isoformat()
+        open_occ: dict[str, Occurrence] = {}
+        pulled: set[str] = set()
+        for occ in self.occurrences.values():
+            if occ.status == OPEN:
+                open_occ.setdefault(occ.task_id, occ)
+            elif occ.pulled_from == iso:
+                pulled.add(occ.task_id)
+        result: list[tuple[Task, Occurrence | None]] = []
+        for task in self.tasks.values():
+            if (occ := open_occ.get(task.id)) is not None:
+                if occ.due == iso:
+                    result.append((task, occ))
+                continue
+            if task.id in pulled or not is_due(task, day):
+                continue
+            between = (today + timedelta(days=n) for n in range(1, (day - today).days))
+            if task.rhythm != DAILY and any(is_due(task, earlier) for earlier in between):
+                continue
+            result.append((task, None))
+        return result
 
     def week_points(self, person_id: str, monday: date | None = None) -> int:
         """Punkte einer Person in der Woche ab `monday` (ohne Angabe: diese Woche)."""
@@ -390,6 +455,10 @@ class HausmanagerManager:
 
     def _has_open(self, task_id: str) -> bool:
         return any(o.task_id == task_id and o.status == OPEN for o in self.occurrences.values())
+
+    def _candidates(self, task: Task) -> list[str]:
+        """Wer für die Aufgabe infrage kommt (leere Auswahl: alle), feste Zuständigkeit eingeschlossen."""
+        return [p for p in self.persons if not task.eligible or p in task.eligible or p == task.default_assignee]
 
     @staticmethod
     def _initial_assignee(task: Task) -> str | None:
@@ -517,11 +586,13 @@ class HausmanagerManager:
         day = day or self.today()
         self._close_weeks(day)
         created = 0
+        pulled = {o.task_id for o in self.occurrences.values() if o.pulled_from == day.isoformat()}
         for task in self.tasks.values():
             if not is_due(task, day) or task.last_generated == day.isoformat():
                 continue
             task.last_generated = day.isoformat()
-            if not self._has_open(task.id):
+            # Schon vorgezogen: der Termin für heute ist schon erledigt oder steht noch an
+            if task.id not in pulled and not self._has_open(task.id):
                 occ = Occurrence(task_id=task.id, due=day.isoformat(), assignee=self._initial_assignee(task))
                 self.occurrences[occ.id] = occ
                 created += 1
@@ -562,6 +633,50 @@ class HausmanagerManager:
                 busy, shares = await self._async_assign_context(now.date(), *window)
                 if self._assignable(occ):
                     occ.assignee = self._choose(task, self._week_loads(now.date()), shares, busy, window)
+        await self._commit()
+        return occ
+
+    async def async_pull(self, task_id: str, day: date | None = None, person_id: str | None = None) -> Occurrence:
+        """Eine Aufgabe, die an `day` ansteht, auf heute vorziehen. An `day` kommt sie dann nicht noch einmal.
+
+        Ohne `day` der nächste Tag (bis eine Woche voraus), an dem sie ansteht.
+        Ohne Person bekommt sie die feste Zuständigkeit oder die Familienliste.
+        """
+        task = self.get_task(task_id)
+        self._check_person(person_id)
+        today = self.today()
+        last = today + timedelta(days=PULL_MAX_DAYS)
+        if day is not None and not today < day <= last:
+            raise HausmanagerError(f"Vorziehen geht von morgen bis {PULL_MAX_DAYS} Tage voraus")
+        days = [day] if day else [today + timedelta(days=n) for n in range(1, PULL_MAX_DAYS + 1)]
+        found = next(
+            ((d, occ) for d in days for t, occ in self.upcoming(d) if t.id == task.id),
+            None,
+        )
+        if found is None:
+            when = f"am {day.strftime('%d.%m.')}" if day else "in den nächsten Tagen"
+            raise HausmanagerError(f"„{task.name}“ steht {when} nicht an")
+        found_day, occ = found
+        if occ is None:
+            if task.rhythm == DAILY:
+                raise HausmanagerError(f"„{task.name}“ kommt jeden Tag und lässt sich nicht vorziehen")
+            occ = Occurrence(
+                task_id=task.id,
+                due=today.isoformat(),
+                assignee=person_id if person_id is not None else self._initial_assignee(task),
+                manual=person_id is not None,
+                pulled_from=found_day.isoformat(),
+            )
+            self.occurrences[occ.id] = occ
+        else:
+            # Aufgeschoben auf diesen Tag: den Termin zurückholen, Rückgängig stellt alles wieder her
+            occ.pull_prev = {key: getattr(occ, key) for key in PULL_SNAPSHOT}
+            occ.due = today.isoformat()
+            occ.prev_due = None
+            occ.pulled_from = found_day.isoformat()
+            if person_id is not None:
+                occ.assignee = person_id
+                occ.manual = True
         await self._commit()
         return occ
 
@@ -631,7 +746,7 @@ class HausmanagerManager:
         return event
 
     async def async_undo(self, occ_id: str) -> None:
-        """Rückgängig: Abhaken samt Punkten, Überspringen oder das letzte Aufschieben."""
+        """Rückgängig: Abhaken samt Punkten, Überspringen, das letzte Aufschieben oder das Vorziehen."""
         occ = self.get_occurrence(occ_id)
         if occ.status == SKIPPED:
             await self._undo_skip(occ)
@@ -642,6 +757,9 @@ class HausmanagerManager:
                 occ.prev_due = None
                 occ.postponed -= 1
                 await self._commit()
+            elif occ.pulled_from is not None and occ.pulled_from > self.today().isoformat():
+                # Ist der Tag schon da, steht die Aufgabe ohnehin an
+                await self._undo_pull(occ)
             return
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
@@ -659,6 +777,17 @@ class HausmanagerManager:
         occ.points = 0
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_UNDONE, {"occurrence_id": occ.id, "task_id": occ.task_id})
+
+    async def _undo_pull(self, occ: Occurrence) -> None:
+        """Vorgezogenes zurück an seinen Tag: neu Entstandenes verschwindet, Aufgeschobenes wird wie vorher."""
+        if occ.pull_prev is None:
+            del self.occurrences[occ.id]
+        else:
+            prev = occ.pull_prev
+            for key in PULL_SNAPSHOT:
+                setattr(occ, key, prev.get(key))
+            occ.manual = bool(occ.manual)
+        await self._commit()
 
     async def _undo_skip(self, occ: Occurrence) -> None:
         task = self.tasks.get(occ.task_id)

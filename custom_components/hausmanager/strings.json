@@ -249,7 +249,7 @@
     },
     "undo": {
       "name": "Undo completion",
-      "description": "Reopens a completed or skipped to-do item and removes its points. On an open item it undoes the last postponement.",
+      "description": "Reopens a completed or skipped to-do item and removes its points. On an open item it undoes the last postponement or pulling forward.",
       "fields": {
         "occurrence_id": {
           "name": "To-do item",
@@ -310,6 +310,24 @@
         "person": {
           "name": "Person",
           "description": "Assign directly to this person."
+        }
+      }
+    },
+    "pull": {
+      "name": "Pull forward",
+      "description": "Does a task that is due in the next days today instead. It then does not come again on that day. Returns the ID of the to-do item.",
+      "fields": {
+        "task_id": {
+          "name": "Task",
+          "description": "Task ID."
+        },
+        "day": {
+          "name": "Day",
+          "description": "The day it would be due. Default: the next day it is due, up to 7 days ahead."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Who does it today. Default: the fixed person, otherwise the family list."
         }
       }
     },

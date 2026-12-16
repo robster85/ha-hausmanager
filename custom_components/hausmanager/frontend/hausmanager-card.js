@@ -4,16 +4,21 @@
  * Oben „Für alle“, darunter eine Spalte pro Person mit Wochenziel und Bonustopf,
  * unten die Kacheln für Aufgaben „bei Bedarf“. Antippen öffnet die Aktionen,
  * der Kreis hakt ab, gedrückt halten und ziehen gibt eine Aufgabe ab.
+ * „Morgen“ und „Übermorgen“ zeigen eine Vorschau, aus der man Aufgaben auf
+ * heute vorziehen kann.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.5.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
 const LONG_PRESS_MS = 330;
+// Ab so vielen Tagen bekommt eine offene Aufgabe die Sanduhr
+const LONG_WAIT_DAYS = 3;
+const DAY_TABS = ["Heute", "Morgen", "Übermorgen"];
 
 const GLYPHS = {
   house: "M3 11l9-7 9 7M5 10v10h14V10M10 20v-6h4v6",
@@ -29,6 +34,9 @@ const GLYPHS = {
   target: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9zM12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2z",
   levelUp: "M6 12.5l6-6 6 6M6 18.5l6-6 6 6",
   sparkle: "M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8zM18.5 14.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z",
+  hourglass: "M6.5 3h11M6.5 21h11M8 3v2.5a4 4 0 0 0 1.7 3.3L12 10.5l2.3-1.7A4 4 0 0 0 16 5.5V3M8 21v-2.5a4 4 0 0 1 1.7-3.3L12 13.5l2.3 1.7a4 4 0 0 1 1.7 3.3V21",
+  calendar: "M4 6h16v14H4zM4 10.5h16M8.5 3.5v4M15.5 3.5v4",
+  pull: "M19 12H6M11 7l-5 5 5 5M20 5v14",
 };
 
 const GEMS = ["Rubin", "Saphir", "Smaragd", "Amethyst", "Topas", "Diamant"];
@@ -133,7 +141,9 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .chip-name { font-size: 14.5px; line-height: 1.3; font-weight: 500; }
 .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 12.5px; color: var(--muted); }
 .meta .tod { display: inline-flex; align-items: center; gap: 3px; }
-.late { padding: 1px 6px; border-radius: 6px; background: var(--lateBg); color: var(--lateText); font-weight: 600; }
+.late { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: var(--lateBg);
+  color: var(--lateText); font-weight: 600; }
+.pulled { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--ink); }
 .check { width: 48px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 0 14px 14px 0; }
 .ring { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink); color: var(--ink); display: flex;
   align-items: center; justify-content: center; }
@@ -160,6 +170,24 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .need .nname { font-size: 13.5px; line-height: 1.3; font-weight: 500; }
 .need.open { box-shadow: inset 0 0 0 2px var(--border); }
 .need .nstate { font-size: 12px; color: var(--muted); }
+.daybar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-top: -4px; }
+.seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; background: var(--track); }
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 18px; border-radius: 999px;
+  font-size: 14.5px; font-weight: 600; color: var(--muted); transition: background .15s, color .15s; }
+.seg-btn.on { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.seg-count { min-width: 20px; padding: 1px 6px; box-sizing: border-box; border-radius: 999px; background: var(--chip);
+  font-size: 12px; font-weight: 700; text-align: center; color: var(--muted); }
+.seg-btn.on .seg-count { background: var(--track); color: var(--text); }
+.waiting { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px;
+  background: var(--lateBg); color: var(--lateText); font-size: 13.5px; font-weight: 600; }
+.preview .fam-items .chip { flex: 1 1 280px; max-width: 420px; }
+.pv .chip-main { padding-right: 12px; }
+.pv .pv-go { width: 36px; height: 36px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center;
+  background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--border); }
+.who { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; color: var(--ink); }
+.who i { width: 8px; height: 8px; border-radius: 50%; background: var(--color); display: inline-block; }
+.moved { padding: 1px 6px; border-radius: 6px; background: var(--track); font-weight: 600; }
+.daily-note { font-size: 13.5px; line-height: 1.45; color: var(--muted); padding: 2px 4px 0; }
 .notice { padding: 16px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); color: var(--muted); }
 
 .layer { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
@@ -263,7 +291,8 @@ class HausmanagerCard extends HTMLElement {
     super();
     this._board = null;
     this._error = null;
-    this._ui = { sheet: null, rules: false, toast: null, cele: null, fx: null };
+    // day: 0 heute, 1 morgen, 2 übermorgen; pull: offenes „Heute vorziehen“ ({ date, task })
+    this._ui = { sheet: null, pull: null, day: 0, rules: false, toast: null, cele: null, fx: null };
     this._fxCount = 0;
     this._press = null;
     this._drag = null;
@@ -402,6 +431,8 @@ class HausmanagerCard extends HTMLElement {
       return;
     }
     if (this._ui.sheet && !this._item(this._ui.sheet)) this._ui.sheet = null;
+    if (this._ui.pull && !this._preview(this._ui.pull.date, this._ui.pull.task)) this._ui.pull = null;
+    if (!(board.upcoming || []).length) this._ui.day = 0;
     this._renderAll();
     if (this._waiting) this._checkWaiting();
   }
@@ -416,6 +447,36 @@ class HausmanagerCard extends HTMLElement {
 
   _item(id) {
     return ((this._board && this._board.items) || []).find((i) => i.id === id) || null;
+  }
+
+  _days() {
+    return (this._board && this._board.upcoming) || [];
+  }
+
+  _preview(date, taskId) {
+    const day = this._days().find((d) => d.date === date);
+    return (day && day.tasks.find((t) => t.task_id === taskId)) || null;
+  }
+
+  // Tage zwischen heute und einem ISO-Datum
+  _offset(iso) {
+    const [a, b] = [this._board.today, iso].map((d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)));
+    return Math.round((b - a) / 86400000);
+  }
+
+  _weekday(iso) {
+    return new Intl.DateTimeFormat("de-DE", { weekday: "long" }).format(new Date(`${iso}T12:00:00`));
+  }
+
+  // „morgen“, „übermorgen“ oder der Wochentag
+  _dayWord(iso) {
+    const n = this._offset(iso);
+    return n === 1 ? "morgen" : n === 2 ? "übermorgen" : this._weekday(iso);
+  }
+
+  // Von welchem kommenden Tag eine offene Aufgabe vorgezogen ist; leer, wenn der Tag schon da ist
+  _pulledFrom(item) {
+    return item.pulled_from && item.status === "open" && this._offset(item.pulled_from) > 0 ? this._dayWord(item.pulled_from) : "";
   }
 
   _laneOf(item) {
@@ -439,7 +500,7 @@ class HausmanagerCard extends HTMLElement {
 
   _order(a, b) {
     const rank = (i) => (i.time_of_day ? TIME_RANK[i.time_of_day] ?? 1 : 1);
-    return b.late - a.late || rank(a) - rank(b) || b.duration - a.duration || a.name.localeCompare(b.name, "de");
+    return (b.late || 0) - (a.late || 0) || rank(a) - rank(b) || b.duration - a.duration || a.name.localeCompare(b.name, "de");
   }
 
   // ------------------------------------------------------------- Darstellung
@@ -503,6 +564,12 @@ class HausmanagerCard extends HTMLElement {
     );
     const t = THEMES[this._dark ? "dark" : "light"];
     const persons = this._persons();
+    const day = this._ui.day > 0 ? this._days()[this._ui.day - 1] : null;
+    const body = day
+      ? this._previewLane(day)
+      : `${this._familyLane(items)}
+      <div class="cols">${persons.map((p) => this._personLane(p, items)).join("")}</div>
+      ${this._config.show_on_demand && (b.on_demand || []).length ? this._needs(b) : ""}`;
     this._main.innerHTML = `
       <header class="head">
         <div>
@@ -515,9 +582,82 @@ class HausmanagerCard extends HTMLElement {
           <button class="pill press" data-act="rules">Punkte-Regeln</button>
         </div>
       </header>
-      ${this._familyLane(items)}
-      <div class="cols">${persons.map((p) => this._personLane(p, items)).join("")}</div>
-      ${this._config.show_on_demand && (b.on_demand || []).length ? this._needs(b) : ""}`;
+      ${this._dayBar(items)}
+      ${body}`;
+  }
+
+  _dayBar(items) {
+    const days = this._days();
+    // Nur die Zahl, nie Namen: niemand soll vorgeführt werden
+    const waiting = items.filter((i) => i.status === "open" && i.late >= LONG_WAIT_DAYS).length;
+    const hint = waiting
+      ? `<span class="waiting">${glyph(GLYPHS.hourglass, { size: 16, stroke: 2 })}${
+          waiting === 1 ? "1 Aufgabe wartet schon länger" : `${waiting} Aufgaben warten schon länger`
+        }</span>`
+      : "";
+    if (!days.length) return hint ? `<div class="daybar"><span></span>${hint}</div>` : "";
+    const tabs = DAY_TABS.slice(0, days.length + 1)
+      .map((label, n) => {
+        const on = n === this._ui.day;
+        const count = n > 0 ? days[n - 1].tasks.filter((x) => x.pullable).length : 0;
+        const title = n > 0 ? `${label}, ${this._weekday(days[n - 1].date)}` : label;
+        return `<button class="seg-btn${on ? " on" : ""}" role="tab" aria-selected="${on}" data-act="day" data-day="${n}"
+          title="${esc(title)}">${label}${count ? `<span class="seg-count" aria-label="${esc(plural(count, "Aufgabe", "Aufgaben"))}">${count}</span>` : ""}</button>`;
+      })
+      .join("");
+    return `<div class="daybar"><div class="seg" role="tablist" aria-label="Tag">${tabs}</div>${hint}</div>`;
+  }
+
+  _previewLane(day) {
+    const c = this._colors(FAMILY);
+    const word = this._dayWord(day.date);
+    const date = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" }).format(
+      new Date(`${day.date}T12:00:00`)
+    );
+    const tasks = day.tasks.filter((x) => x.pullable).sort((a, b) => this._order(a, b));
+    const daily = day.tasks.filter((x) => !x.pullable).sort((a, b) => a.name.localeCompare(b.name, "de"));
+    const rest = this._board.auto_assign
+      ? "Ohne Namen verteilt Hausmanager die Aufgabe am Tag selbst."
+      : "Ohne Namen steht die Aufgabe dann für alle an.";
+    const chips = tasks.map((x) => this._previewChip(x, day.date)).join("");
+    return `
+      <section class="lane preview" aria-label="${esc(`Vorschau ${word}`)}" style="${laneStyle(c)}">
+        <div class="lane-head">
+          <div class="avatar" aria-hidden="true">${glyph(GLYPHS.calendar, { size: 21 })}</div>
+          <div class="grow">
+            <h2>${esc(word.charAt(0).toUpperCase() + word.slice(1))}: ${esc(date)}</h2>
+            <div class="sub">Antippen holt eine Aufgabe auf heute, mit den Punkten für heute. ${esc(rest)}</div>
+          </div>
+          <span class="count">${tasks.length ? plural(tasks.length, "Aufgabe", "Aufgaben") : ""}</span>
+        </div>
+        <div class="fam-items">
+          ${chips || `<div class="fam-empty">Für ${esc(word)} steht nichts an, das sich vorziehen lässt.</div>`}
+        </div>
+        ${daily.length ? `<div class="daily-note">Dazu wie jeden Tag: ${esc(daily.map((x) => x.name).join(", "))}.</div>` : ""}
+      </section>`;
+  }
+
+  _previewChip(x, date) {
+    const tod = x.time_of_day ? TIMES[x.time_of_day] : "";
+    const c = this._colors(x.assignee || FAMILY);
+    const who = x.assignee ? this._nameOf(x.assignee) : "";
+    const label = `${x.name}, ${x.duration} Minuten${who ? `, ${who}` : ""}${x.postponed ? ", aufgeschoben" : ""}. Antippen, um es heute zu machen.`;
+    return `
+      <div class="chip pv" style="${laneStyle(c)}">
+        <button class="chip-main press" data-act="pull-open" data-date="${esc(date)}" data-task="${esc(x.task_id)}" aria-label="${esc(label)}">
+          <span class="ticon" aria-hidden="true">${this._icon(x)}</span>
+          <span class="chip-text">
+            <span class="chip-name clamp">${esc(x.name)}</span>
+            <span class="meta">
+              <span>${x.duration} min · ${x.points} P</span>
+              ${tod ? `<span class="tod">${glyph(x.time_of_day === "evening" ? GLYPHS.moon : GLYPHS.sun, { size: 13, stroke: 2 })}${tod}</span>` : ""}
+              ${who ? `<span class="who"><i></i>${esc(who)}</span>` : ""}
+              ${x.postponed ? `<span class="moved">aufgeschoben</span>` : ""}
+            </span>
+          </span>
+          <span class="pv-go" aria-hidden="true">${glyph(GLYPHS.pull, { size: 18, stroke: 2 })}</span>
+        </button>
+      </div>`;
   }
 
   _familyLane(items) {
@@ -604,8 +744,8 @@ class HausmanagerCard extends HTMLElement {
             <span class="meta">
               <span>${i.duration} min · ${i.points} P</span>
               ${tod ? `<span class="tod">${glyph(i.time_of_day === "evening" ? GLYPHS.moon : GLYPHS.sun, { size: 13, stroke: 2 })}${tod}</span>` : ""}
-              ${i.late > 0 ? `<span class="late">${i.late === 1 ? "seit gestern" : `seit ${i.late} Tagen`}</span>` : ""}
-              ${i.manual ? "<span>von Hand</span>" : ""}
+              ${i.late > 0 ? `<span class="late">${i.late >= LONG_WAIT_DAYS ? glyph(GLYPHS.hourglass, { size: 12, stroke: 2.2 }) : ""}${i.late === 1 ? "seit gestern" : `seit ${i.late} Tagen`}</span>` : ""}
+              ${this._pulledFrom(i) ? `<span class="pulled">${glyph(GLYPHS.pull, { size: 12, stroke: 2.2 })}von ${esc(this._pulledFrom(i))}</span>` : i.manual ? "<span>von Hand</span>" : ""}
             </span>
           </span>
         </button>
@@ -656,6 +796,10 @@ class HausmanagerCard extends HTMLElement {
   _renderSheet() {
     const slot = this._slots && this._slots.sheet;
     if (!slot) return;
+    if (this._ui.pull) {
+      this._renderPullSheet(slot);
+      return;
+    }
     const si = this._ui.sheet ? this._item(this._ui.sheet) : null;
     if (!si) {
       slot.innerHTML = "";
@@ -666,6 +810,7 @@ class HausmanagerCard extends HTMLElement {
     const meta = [si.category, `${si.duration} min`, plural(si.points, "Punkt", "Punkte")];
     if (si.time_of_day) meta.push(TIMES[si.time_of_day]);
     if (si.late > 0) meta.push(si.late === 1 ? "seit gestern" : `seit ${si.late} Tagen`);
+    if (this._pulledFrom(si)) meta.push(`vorgezogen von ${this._pulledFrom(si)}`);
     meta.push(lane === FAMILY ? "für alle" : `bei ${this._nameOf(lane)}`);
     let body = "";
     if (si.status === "open") {
@@ -696,17 +841,24 @@ class HausmanagerCard extends HTMLElement {
             </button>`;
         })
         .join("");
-      const note = si.can_postpone
-        ? ""
-        : si.max_postpone_days === 0
-          ? "Diese Aufgabe lässt sich nicht verschieben."
-          : `Schon ${plural(si.postponed, "Tag", "Tage")} verschoben, mehr geht nicht.`;
+      // Vorgezogenes geht zurück an seinen Tag statt auf morgen
+      const back = this._pulledFrom(si);
+      const note = back
+        ? `Vorgezogen von ${back}. Wenn es heute doch nicht klappt: zurück auf ${back}, ohne Aufschieben.`
+        : si.can_postpone
+          ? ""
+          : si.max_postpone_days === 0
+            ? "Diese Aufgabe lässt sich nicht verschieben."
+            : `Schon ${plural(si.postponed, "Tag", "Tage")} verschoben, mehr geht nicht.`;
+      const later = back
+        ? `<button class="action press" data-act="unpull" data-id="${esc(si.id)}">${glyph(GLYPHS.clock, { size: 19 })}Zurück auf ${esc(back)}</button>`
+        : `<button class="action press" data-act="postpone" data-id="${esc(si.id)}" ${si.can_postpone ? "" : "disabled"}>${glyph(GLYPHS.clock, { size: 19 })}Auf morgen</button>`;
       body = `
         <div class="group"><h3>Wer hat es erledigt?</h3><div class="people">${doers}</div></div>
         <div class="group"><h3>Abgeben an</h3><div class="people">${targets}</div></div>
         <div class="group" style="gap:6px">
           <div class="actions">
-            <button class="action press" data-act="postpone" data-id="${esc(si.id)}" ${si.can_postpone ? "" : "disabled"}>${glyph(GLYPHS.clock, { size: 19 })}Auf morgen</button>
+            ${later}
             <button class="action press" data-act="skip" data-id="${esc(si.id)}">${glyph(GLYPHS.skip, { size: 19 })}Heute überspringen</button>
           </div>
           ${note ? `<div class="note">${note}</div>` : ""}
@@ -732,6 +884,52 @@ class HausmanagerCard extends HTMLElement {
             <button class="round" data-act="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
           </div>
           ${body}
+        </div>
+      </div>`;
+  }
+
+  _renderPullSheet(slot) {
+    const { date, task } = this._ui.pull;
+    const x = this._preview(date, task);
+    if (!x) {
+      slot.innerHTML = "";
+      return;
+    }
+    const word = this._dayWord(date);
+    const c = this._colors(x.assignee || FAMILY);
+    const meta = [`steht ${this._offset(date) > 2 ? `am ${word}` : word} an`, x.category, `${x.duration} min`, plural(x.points, "Punkt", "Punkte")];
+    if (x.time_of_day) meta.push(TIMES[x.time_of_day]);
+    if (x.postponed) meta.push("war aufgeschoben");
+    const ids = (x.candidates || []).length ? x.candidates : this._persons().map((p) => p.id);
+    const people = ids
+      .map((id) => this._person(id))
+      .filter(Boolean)
+      .map((p) => {
+        const pc = this._colors(p.id);
+        const mine = p.id === x.assignee;
+        const ring = mine ? `box-shadow:0 0 0 3px var(--chip),0 0 0 5px ${pc.ink}` : "";
+        return `
+          <button class="person press" data-act="pull" data-date="${esc(date)}" data-task="${esc(x.task_id)}" data-person="${esc(p.id)}"
+            aria-label="${esc(`${p.name} macht es heute`)}" style="${laneStyle(pc)}">
+            <span class="avatar" aria-hidden="true" style="${ring}">${esc(p.name.charAt(0))}</span>
+            <span class="pname">${esc(p.name)}</span>
+            <span class="caption">${mine ? "zuständig" : ""}</span>
+          </button>`;
+      })
+      .join("");
+    slot.innerHTML = `
+      <div class="modal">
+        <button class="scrim" data-act="close" aria-label="Schließen"></button>
+        <div class="dialog" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(`${x.name} heute vorziehen`)}" style="${laneStyle(c)}">
+          <div class="dialog-head">
+            <span class="big-icon" aria-hidden="true">${this._icon(x)}</span>
+            <div class="grow"><h2>${esc(x.name)}</h2><div class="dialog-meta">${esc(meta.join(" · "))}</div></div>
+            <button class="round" data-act="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
+          </div>
+          <div class="group"><h3>Heute vorziehen: Wer macht es?</h3><div class="people">${people}</div></div>
+          <div class="note">Die Aufgabe kommt heute in die Spalte und zählt mit den Punkten für heute. ${esc(
+            word.charAt(0).toUpperCase() + word.slice(1)
+          )} kommt sie dann nicht noch einmal.</div>
         </div>
       </div>`;
   }
@@ -858,11 +1056,24 @@ class HausmanagerCard extends HTMLElement {
       case "need":
         this._trigger(el.dataset.task);
         break;
+      case "day":
+        this._showDay(Number(el.dataset.day) || 0);
+        break;
+      case "pull-open":
+        this._openPull(el.dataset.date, el.dataset.task);
+        break;
+      case "pull":
+        this._pull(el.dataset.date, el.dataset.task, el.dataset.person);
+        break;
+      case "unpull":
+        this._unpull(id);
+        break;
       case "rules":
         clearTimeout(this._toastTimer);
         this._ui.toast = null;
         this._ui.rules = true;
         this._ui.sheet = null;
+        this._ui.pull = null;
         this._renderToast();
         this._renderSheet();
         this._renderRules();
@@ -883,9 +1094,28 @@ class HausmanagerCard extends HTMLElement {
     }
   }
 
+  _showDay(n) {
+    if (n === this._ui.day || n > this._days().length) return;
+    this._ui.day = n;
+    this._renderBoard();
+  }
+
+  _openPull(date, task) {
+    const x = this._preview(date, task);
+    if (!x || !x.pullable) return;
+    clearTimeout(this._toastTimer);
+    this._ui.toast = null;
+    this._ui.sheet = null;
+    this._ui.pull = { date, task };
+    this._renderToast();
+    this._renderSheet();
+    this._focusDialog("sheet");
+  }
+
   _openSheet(id) {
     clearTimeout(this._toastTimer);
     this._ui.toast = null;
+    this._ui.pull = null;
     this._ui.sheet = id;
     this._renderToast();
     this._renderSheet();
@@ -900,6 +1130,7 @@ class HausmanagerCard extends HTMLElement {
 
   _closeOverlays() {
     this._ui.sheet = null;
+    this._ui.pull = null;
     this._ui.rules = false;
     this._renderSheet();
     this._renderRules();
@@ -1043,6 +1274,57 @@ class HausmanagerCard extends HTMLElement {
       return;
     }
     this._toast(`„${item.name}“ ist auf morgen verschoben`, () => this._service("undo", { occurrence_id: id }));
+  }
+
+  async _pull(date, taskId, person) {
+    const x = this._preview(date, taskId);
+    if (!x || !person) return;
+    this._ui.pull = null;
+    this._renderSheet();
+    let occId;
+    try {
+      const res = await this._hass.callWS({
+        type: "call_service",
+        domain: "hausmanager",
+        service: "pull",
+        service_data: { task_id: taskId, day: date, person },
+        return_response: true,
+      });
+      occId = res && res.response && res.response.occurrence_id;
+    } catch (err) {
+      this._toast(this._errorText(err));
+      return;
+    }
+    this._toast(
+      `„${x.name}“ ist jetzt heute bei ${this._nameOf(person)}`,
+      occId ? () => this._service("undo", { occurrence_id: occId }) : null
+    );
+  }
+
+  async _unpull(id) {
+    const item = this._item(id);
+    if (!item || !this._pulledFrom(item)) return;
+    this._ui.sheet = null;
+    this._renderSheet();
+    try {
+      await this._service("undo", { occurrence_id: id });
+    } catch (err) {
+      this._toast(this._errorText(err));
+      return;
+    }
+    const back = this._dayWord(item.pulled_from);
+    const person = item.assignee;
+    const redo = person
+      ? () =>
+          this._hass.callWS({
+            type: "call_service",
+            domain: "hausmanager",
+            service: "pull",
+            service_data: { task_id: item.task_id, day: item.pulled_from, person },
+            return_response: true,
+          })
+      : null;
+    this._toast(`„${item.name}“ steht wieder ${this._offset(item.pulled_from) > 2 ? `am ${back}` : back} an`, redo);
   }
 
   async _skip(id) {

@@ -12,6 +12,10 @@ KEEP_DONE_DAYS = 35
 # wird, bevor die Entitäten neu aufgebaut werden (fasst mehrere Änderungen zusammen)
 RELOAD_DELAY = 2
 
+# Die Karte zeigt als Vorschau morgen und übermorgen; vorziehen lässt sich bis eine Woche voraus
+PREVIEW_DAYS = 2
+PULL_MAX_DAYS = 7
+
 # Dispatcher-Signal bei jeder Änderung, für die Dashboard-Karte
 SIGNAL_BOARD = "hausmanager_board"
 
@@ -35,6 +39,7 @@ SERVICE_POSTPONE = "postpone"
 SERVICE_SKIP = "skip"
 SERVICE_ASSIGN = "assign"
 SERVICE_TRIGGER = "trigger"
+SERVICE_PULL = "pull"
 SERVICE_GENERATE = "generate"
 SERVICE_SET_PERSON = "set_person"
 SERVICE_REMOVE_PERSON = "remove_person"
@@ -49,6 +54,7 @@ ATTR_TASK_ID = "task_id"
 ATTR_PERSON = "person"
 ATTR_PERSON_ID = "person_id"
 ATTR_DAYS = "days"
+ATTR_DAY = "day"
 ATTR_PERSONS = "persons"
 ATTR_MANUAL = "manual"
 ATTR_TASKS = "tasks"

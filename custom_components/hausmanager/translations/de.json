@@ -249,7 +249,7 @@
     },
     "undo": {
       "name": "Abhaken rückgängig",
-      "description": "Setzt einen erledigten oder übersprungenen Termin zurück und zieht die Punkte wieder ab. Bei einem offenen Termin nimmt es das letzte Aufschieben zurück.",
+      "description": "Setzt einen erledigten oder übersprungenen Termin zurück und zieht die Punkte wieder ab. Bei einem offenen Termin nimmt es das letzte Aufschieben oder Vorziehen zurück.",
       "fields": {
         "occurrence_id": {
           "name": "Termin",
@@ -310,6 +310,24 @@
         "person": {
           "name": "Person",
           "description": "Direkt dieser Person zuteilen."
+        }
+      }
+    },
+    "pull": {
+      "name": "Heute vorziehen",
+      "description": "Holt eine Aufgabe, die in den nächsten Tagen ansteht, auf heute. An dem Tag kommt sie dann nicht noch einmal. Gibt die ID des Termins zurück.",
+      "fields": {
+        "task_id": {
+          "name": "Aufgabe",
+          "description": "ID der Aufgabe."
+        },
+        "day": {
+          "name": "Tag",
+          "description": "Der Tag, an dem sie anstünde. Ohne Angabe: der nächste Tag, an dem sie ansteht, bis 7 Tage voraus."
+        },
+        "person": {
+          "name": "Person",
+          "description": "Wer es heute macht. Ohne Angabe: die feste Zuständigkeit, sonst die Familienliste."
         }
       }
     },

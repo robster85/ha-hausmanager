@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.4.0. Vorlieben und eine Wochenplanung sind geplant.
+> Status: frühe Version 0.5.0. Vorlieben und eine Wochenplanung sind geplant.
 
 ## Installation
 
@@ -66,6 +66,8 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Kreis antippen:** abhaken, mit Konfetti, Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
 - **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
+- **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.
+- **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
 - **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
 
@@ -128,11 +130,12 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | Aktion | Zweck |
 |---|---|
 | `hausmanager.complete` | Termin abhaken, optional durch eine andere Person. Von der Familienliste aus wandert er zu dieser Person |
-| `hausmanager.undo` | Abhaken samt Punkten oder Überspringen rückgängig machen. Bei einem offenen Termin: das letzte Verschieben zurücknehmen |
+| `hausmanager.undo` | Abhaken samt Punkten oder Überspringen rückgängig machen. Bei einem offenen Termin: das letzte Verschieben oder das Vorziehen zurücknehmen |
 | `hausmanager.postpone` | Termin um Tage verschieben, bis zum Maximum der Aufgabe |
 | `hausmanager.skip` | Termin auslassen, ohne Punkte. Für den Rhythmus zählt er wie erledigt |
 | `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe. Mit `manual: false` gilt er wieder als automatisch zugeteilt |
 | `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück |
+| `hausmanager.pull` | Aufgabe, die in den nächsten Tagen ansteht (`day`, ohne Angabe der nächste Tag bis eine Woche voraus), auf heute vorziehen, optional für eine Person. An ihrem Tag entsteht dann kein neuer Termin. Tägliche Aufgaben gehen nicht. Gibt `occurrence_id` zurück |
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
 | `hausmanager.auto_assign` | Offene Termine ohne Person jetzt verteilen, auch wenn die Automatik aus ist; gibt `assigned` zurück |
 | `hausmanager.set_person` / `remove_person` | Person anlegen, ändern oder entfernen |
@@ -186,7 +189,7 @@ data:
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung, `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück.
+Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück.
 
 ## Daten
 

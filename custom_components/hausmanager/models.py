@@ -155,6 +155,9 @@ class Occurrence:
     from_family: bool = False  # von der Familienliste aus erledigt und deshalb bei der Person
     prev_last_done: str | None = None  # letzte Erledigung der Aufgabe vor diesem Termin, für Rückgängig
     prev_due: str | None = None  # Fälligkeit vor dem letzten Aufschieben, für Rückgängig
+    pulled_from: str | None = None  # auf heute vorgezogen von diesem Tag: dort entsteht kein neuer Termin
+    # Stand vor dem Vorziehen eines schon vorhandenen Termins, für Rückgängig. None: beim Vorziehen entstanden
+    pull_prev: dict | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:

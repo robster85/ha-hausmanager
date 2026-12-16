@@ -120,6 +120,7 @@ class Task:
     max_postpone_days: int = 3
     area: str | None = None  # optional: Bereichs-ID in Home Assistant
     trigger_hint: str | None = None  # freier Text, z. B. was die Aufgabe auslöst
+    icon: str | None = None  # Symbol für die Dashboard-Karte, z. B. mdi:broom
     start: str | None = None  # ISO-Datum: vorher nie fällig
     last_done: str | None = None  # ISO-Datum
     active: bool = True
@@ -153,6 +154,7 @@ class Occurrence:
     manual: bool = False  # von Hand zugeteilt: die Automatik lässt ihn in Ruhe
     from_family: bool = False  # von der Familienliste aus erledigt und deshalb bei der Person
     prev_last_done: str | None = None  # letzte Erledigung der Aufgabe vor diesem Termin, für Rückgängig
+    prev_due: str | None = None  # Fälligkeit vor dem letzten Aufschieben, für Rückgängig
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -186,6 +188,8 @@ def check_task(task: Task) -> None:
             date.fromisoformat(task.start)
         except (TypeError, ValueError) as err:
             raise ValueError("Das Startdatum muss als JJJJ-MM-TT angegeben werden") from err
+    if task.icon is not None and (not isinstance(task.icon, str) or ":" not in task.icon.strip(":")):
+        raise ValueError("Das Symbol muss z. B. als mdi:broom angegeben werden")
 
 
 def check_person(person: Person) -> None:

@@ -154,17 +154,19 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
         "eligible": ["kim"],
         "max_postpone_days": 3,
         "trigger_hint": "  Kiste voll  ",
+        "icon": "mdi:basket",
         "active": True,
     }
     result = await _send(hass, result, form)
     assert result["type"] is FlowResultType.CREATE_ENTRY
     task = entry.runtime_data.tasks["beispiel_bedarf"]
-    assert (task.category, task.duration, task.points, task.eligible, task.trigger_hint) == (
+    assert (task.category, task.duration, task.points, task.eligible, task.trigger_hint, task.icon) == (
         "Beispiele",
         12,
         3,
         ["kim"],
         "Kiste voll",
+        "mdi:basket",
     )
     await _settle(hass, freezer)
     assert "button.hausmanager_beispiel_bedarf" in _registered(hass)
@@ -198,13 +200,14 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     task = entry.runtime_data.tasks["beispiel_bedarf"]
-    assert (task.name, task.rhythm, task.weekday, task.eligible, task.trigger_hint, task.start) == (
+    assert (task.name, task.rhythm, task.weekday, task.eligible, task.trigger_hint, task.start, task.icon) == (
         "Beispiel Samstag",
         "weekly",
         5,
         [],
         None,
         "2027-01-09",
+        None,
     )
     await _settle(hass, freezer)
     assert "button.hausmanager_beispiel_bedarf" not in _registered(hass)

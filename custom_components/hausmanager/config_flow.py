@@ -184,6 +184,7 @@ def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schem
             ),
             vol.Optional("area", description=_suggest(c.area if c else None)): sel.AreaSelector(),
             vol.Optional("trigger_hint", description=_suggest(c.trigger_hint if c else None)): sel.TextSelector(),
+            vol.Optional("icon", description=_suggest(c.icon if c else None)): sel.IconSelector(),
             vol.Optional("start", description=_suggest(c.start if c else None)): sel.DateSelector(),
             vol.Required("active", default=c.active if c else True): sel.BooleanSelector(),
         }
@@ -204,6 +205,7 @@ def _task_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "max_postpone_days": int(user_input["max_postpone_days"]),
         "area": user_input.get("area") or None,
         "trigger_hint": (user_input.get("trigger_hint") or "").strip() or None,
+        "icon": user_input.get("icon") or None,
         "start": user_input.get("start") or None,
         "active": bool(user_input.get("active", True)),
     }

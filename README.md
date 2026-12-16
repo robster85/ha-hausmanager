@@ -1,12 +1,12 @@
 # Hausmanager
 
-Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste pro Person und eine gemeinsame Familienliste, Punkte, Wochenziele mit Sternen, Edelsteine und Level.
+Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste pro Person und eine gemeinsame Familienliste, Punkte, Wochenziele mit Sternen, Edelsteine und Level, dazu eine eigene Dashboard-Karte.
 
 *A household chore planner for Home Assistant. The user interface is available in German and English.*
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.3.0. Vorlieben, eine Wochenplanung und eine Dashboard-Karte mit Effekten sind geplant.
+> Status: frühe Version 0.4.0. Vorlieben und eine Wochenplanung sind geplant.
 
 ## Installation
 
@@ -23,7 +23,7 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, erstmals fällig ab, aktiv |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus) |
 
 Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt danach gleich, auch wenn du den Namen änderst. Wer viele Einträge auf einmal anlegen will, nimmt die Aktion `hausmanager.import_data` (Beispiel unten).
@@ -37,7 +37,7 @@ Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt 
 | `sensor.hausmanager_<person>_punkte` | Punkte gesamt. Attribute siehe unten |
 | `button.hausmanager_<aufgabe>` | Pro aktiver Aufgabe mit Rhythmus „Bei Bedarf“: legt die Aufgabe für heute an |
 
-Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Die Familienliste zeigt nur Offenes: Wer dort etwas mit `hausmanager.complete` und `person` abhakt, bekommt den Termin samt Punkten auf die eigene Liste, Rückgängig gibt ihn wieder an alle. Abhaken direkt in der Familienliste vergibt keine Punkte, weil offen ist, wer es war. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
+Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Die Familienliste zeigt nur Offenes: Wer dort etwas mit `hausmanager.complete` und `person` abhakt (oder auf der Karte sagt, wer es war), bekommt den Termin samt Punkten auf die eigene Liste, Rückgängig gibt ihn wieder an alle. Abhaken direkt in der Familienliste vergibt keine Punkte, weil offen ist, wer es war. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
 
 Attribute des Punkte-Sensors:
 
@@ -50,6 +50,26 @@ Attribute des Punkte-Sensors:
 | `gems`, `gem`, `gem_list`, `treasure` | Edelsteine der Saison (Anzahl, höchster, alle), Edelsteine früherer Saisons |
 | `season`, `season_week`, `season_weeks` | Saison, ihre laufende Woche, Wochen pro Saison |
 | `person`, `child`, `color`, `person_entity` | Angaben zur Person |
+
+## Dashboard-Karte
+
+Die Integration bringt eine eigene Karte mit, die ohne Eintrag unter „Ressourcen“ in jedem Dashboard zur Verfügung steht. Nach einem Update einmal die Seite neu laden. Fehlt die Karte in der App, hilft es, dort den Frontend-Cache zurückzusetzen.
+
+```yaml
+type: custom:hausmanager-card
+title: Haushalt        # optional, Überschrift
+show_on_demand: true   # optional, Kacheln für „bei Bedarf“
+```
+
+Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, Wochenziel und Bonustopf, unten die Aufgaben „bei Bedarf“. Die Texte der Karte sind deutsch.
+
+- **Kreis antippen:** abhaken, mit Konfetti, Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
+- **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
+- **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
+- **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
+- **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
+
+Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne Angabe ein Besen. Die Karte bekommt nur Anzeigedaten: Anteile, Kalender und Stichworte für besondere Tage bleiben in der Integration.
 
 ## Rhythmen
 
@@ -108,10 +128,10 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | Aktion | Zweck |
 |---|---|
 | `hausmanager.complete` | Termin abhaken, optional durch eine andere Person. Von der Familienliste aus wandert er zu dieser Person |
-| `hausmanager.undo` | Abhaken rückgängig machen, samt Punkten |
+| `hausmanager.undo` | Abhaken samt Punkten oder Überspringen rückgängig machen. Bei einem offenen Termin: das letzte Verschieben zurücknehmen |
 | `hausmanager.postpone` | Termin um Tage verschieben, bis zum Maximum der Aufgabe |
 | `hausmanager.skip` | Termin auslassen, ohne Punkte. Für den Rhythmus zählt er wie erledigt |
-| `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe |
+| `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe. Mit `manual: false` gilt er wieder als automatisch zugeteilt |
 | `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück |
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
 | `hausmanager.auto_assign` | Offene Termine ohne Person jetzt verteilen, auch wenn die Automatik aus ist; gibt `assigned` zurück |
@@ -148,6 +168,7 @@ data:
       rhythm: on_demand
       duration: 5
       trigger_hint: Futter leer
+      icon: mdi:bird
     - name: Fahrräder prüfen
       rhythm: monthly
       duration: 30
@@ -160,10 +181,12 @@ data:
 
 | Event | Daten |
 |---|---|
-| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
+| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `full` (voller Anteil), `capped` / `was_capped` (Bonus dieser Woche jetzt / vorher schon voll), `gained` (neue Sterne), `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
 | `hausmanager_task_undone` | `occurrence_id`, `task_id` |
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
+
+Für die Karte gibt es zwei Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung, `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück.
 
 ## Daten
 

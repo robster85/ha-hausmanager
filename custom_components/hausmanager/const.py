@@ -12,6 +12,14 @@ KEEP_DONE_DAYS = 35
 # wird, bevor die Entitäten neu aufgebaut werden (fasst mehrere Änderungen zusammen)
 RELOAD_DELAY = 2
 
+# Dispatcher-Signal bei jeder Änderung, für die Dashboard-Karte
+SIGNAL_BOARD = "hausmanager_board"
+
+# Die Dashboard-Karte liefert die Integration selbst aus
+CARD_DIR = "frontend"
+CARD_URL_BASE = "/hausmanager_static"
+CARD_FILE = "hausmanager-card.js"
+
 EVENT_TASK_COMPLETED = "hausmanager_task_completed"
 EVENT_TASK_UNDONE = "hausmanager_task_undone"
 
@@ -42,4 +50,5 @@ ATTR_PERSON = "person"
 ATTR_PERSON_ID = "person_id"
 ATTR_DAYS = "days"
 ATTR_PERSONS = "persons"
+ATTR_MANUAL = "manual"
 ATTR_TASKS = "tasks"

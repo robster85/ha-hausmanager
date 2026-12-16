@@ -1,7 +1,13 @@
 {
   "domain": "hausmanager",
   "name": "Hausmanager",
-  "codeowners": ["@robster85"],
+  "after_dependencies": [
+    "frontend",
+    "http"
+  ],
+  "codeowners": [
+    "@robster85"
+  ],
   "config_flow": true,
   "dependencies": [],
   "documentation": "https://github.com/robster85/ha-hausmanager",
@@ -10,5 +16,5 @@
   "issue_tracker": "https://github.com/robster85/ha-hausmanager/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.3.0"
+  "version": "0.4.0"
 }

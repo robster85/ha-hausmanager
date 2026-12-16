@@ -42,6 +42,10 @@ assign:
     person:
       selector:
         text:
+    manual:
+      default: true
+      selector:
+        boolean:
 trigger:
   fields:
     task_id:
@@ -172,6 +176,9 @@ set_task:
     trigger_hint:
       selector:
         text:
+    icon:
+      selector:
+        icon:
     start:
       selector:
         date:

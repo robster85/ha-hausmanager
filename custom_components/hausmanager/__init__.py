@@ -6,28 +6,39 @@ Assistant angelegt, über den Dialog „Konfigurieren“ oder über Aktionen.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Awaitable
+from pathlib import Path
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.frontend import add_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
+from homeassistant.loader import async_get_integration
 
+from . import websocket
 from .const import (
     ATTR_DAYS,
+    ATTR_MANUAL,
     ATTR_OCCURRENCE_ID,
     ATTR_PERSON,
     ATTR_PERSON_ID,
     ATTR_PERSONS,
     ATTR_TASK_ID,
     ATTR_TASKS,
+    CARD_DIR,
+    CARD_FILE,
+    CARD_URL_BASE,
     DOMAIN,
     SERVICE_ASSIGN,
     SERVICE_AUTO_ASSIGN,
@@ -43,11 +54,14 @@ from .const import (
     SERVICE_SKIP,
     SERVICE_TRIGGER,
     SERVICE_UNDO,
+    SIGNAL_BOARD,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
 from .manager import HausmanagerError, HausmanagerManager
 from .models import MAX_BUFFER, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+
+_LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.TODO, Platform.SENSOR, Platform.BUTTON]
 
@@ -83,15 +97,32 @@ TASK_FIELDS = {
     vol.Optional("max_postpone_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
     vol.Optional("area"): _OPTIONAL_STR,
     vol.Optional("trigger_hint"): _OPTIONAL_STR,
+    vol.Optional("icon"): vol.Any(None, "", cv.icon),
     vol.Optional("start"): vol.Any(None, cv.date),
     vol.Optional("active"): cv.boolean,
 }
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
-    """Aktionen einmalig registrieren."""
+    """Aktionen, Websocket-Befehle und die Dashboard-Karte einmalig registrieren."""
     _register_services(hass)
+    websocket.async_register(hass)
+    await _async_register_card(hass)
     return True
+
+
+async def _async_register_card(hass: HomeAssistant) -> None:
+    """Die Karte ausliefern und in jedem Dashboard laden, ohne Eintrag unter „Ressourcen“."""
+    if hass.http is None:
+        return  # ohne Webserver, z. B. in Tests
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL_BASE, str(Path(__file__).parent / CARD_DIR), cache_headers=False)]
+    )
+    version = (await async_get_integration(hass, DOMAIN)).version
+    try:
+        add_extra_js_url(hass, f"{CARD_URL_BASE}/{CARD_FILE}?v={version}")
+    except KeyError:
+        _LOGGER.warning("Frontend nicht geladen, die Hausmanager-Karte steht nicht zur Verfügung")
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> bool:
@@ -112,6 +143,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) 
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _async_remove_stale_entities(hass, entry, manager)
+    async_dispatcher_send(hass, SIGNAL_BOARD)
     return True
 
 
@@ -120,10 +152,14 @@ async def _async_options_updated(hass: HomeAssistant, entry: HausmanagerConfigEn
     manager = entry.runtime_data
     if manager.auto_assign:
         await manager.async_auto_assign()
+    async_dispatcher_send(hass, SIGNAL_BOARD)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> bool:
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        async_dispatcher_send(hass, SIGNAL_BOARD)  # die Karte zeigt dann „nicht geladen“
+    return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -157,7 +193,7 @@ async def _run[T](coro: Awaitable[T]) -> T:
 
 def _register_services(hass: HomeAssistant) -> None:
     async def complete(call: ServiceCall) -> None:
-        await _run(_manager(hass).async_complete(call.data[ATTR_OCCURRENCE_ID], call.data.get(ATTR_PERSON)))
+        await _run(_manager(hass).async_complete(call.data[ATTR_OCCURRENCE_ID], call.data.get(ATTR_PERSON) or None))
 
     async def undo(call: ServiceCall) -> None:
         await _run(_manager(hass).async_undo(call.data[ATTR_OCCURRENCE_ID]))
@@ -169,7 +205,11 @@ def _register_services(hass: HomeAssistant) -> None:
         await _run(_manager(hass).async_skip(call.data[ATTR_OCCURRENCE_ID]))
 
     async def assign(call: ServiceCall) -> None:
-        await _run(_manager(hass).async_assign(call.data[ATTR_OCCURRENCE_ID], call.data.get(ATTR_PERSON)))
+        await _run(
+            _manager(hass).async_assign(
+                call.data[ATTR_OCCURRENCE_ID], call.data.get(ATTR_PERSON) or None, call.data[ATTR_MANUAL]
+            )
+        )
 
     async def trigger(call: ServiceCall) -> ServiceResponse:
         occ = await _run(_manager(hass).async_trigger(call.data[ATTR_TASK_ID], call.data.get(ATTR_PERSON)))
@@ -220,7 +260,7 @@ def _register_services(hass: HomeAssistant) -> None:
         SERVICE_POSTPONE, postpone, {**occ, vol.Required(ATTR_DAYS): vol.All(vol.Coerce(int), vol.Range(min=1, max=60))}
     )
     register(SERVICE_SKIP, skip, occ)
-    register(SERVICE_ASSIGN, assign, {**occ, **person})
+    register(SERVICE_ASSIGN, assign, {**occ, **person, vol.Optional(ATTR_MANUAL, default=True): cv.boolean})
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
     register(SERVICE_GENERATE, generate, {}, optional)
     register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)

@@ -13,6 +13,7 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -25,6 +26,7 @@ from .const import (
     FAMILY_LIST,
     KEEP_DONE_DAYS,
     RELOAD_DELAY,
+    SIGNAL_BOARD,
     STORAGE_KEY,
     STORAGE_VERSION,
 )
@@ -91,9 +93,30 @@ TASK_FIELDS = {
     "max_postpone_days",
     "area",
     "trigger_hint",
+    "icon",
     "start",
     "active",
 }
+
+
+# Was die Karte vom Stand einer Person bekommt
+BOARD_STANDING = (
+    "level",
+    "stars",
+    "stars_total",
+    "week_points",
+    "week_goal",
+    "week_full",
+    "week_reached",
+    "week_stars",
+    "bonus_pot",
+    "bonus_cap",
+    "bonus_capped",
+    "gems",
+    "gem",
+    "gem_list",
+    "treasure",
+)
 
 
 def monday_of(day: date) -> date:
@@ -219,6 +242,7 @@ class HausmanagerManager:
     def _notify(self) -> None:
         for listener in list(self._listeners):
             listener()
+        async_dispatcher_send(self.hass, SIGNAL_BOARD)
 
     async def _commit(self) -> None:
         await self.async_save()
@@ -264,6 +288,78 @@ class HausmanagerManager:
             elif assignee is not None and occ.status == DONE and (occ.done_at or "")[:10] == today:
                 result.append(occ)
         return sorted(result, key=lambda o: (o.status != OPEN, o.due, self.tasks[o.task_id].name))
+
+    def board(self) -> dict[str, Any]:
+        """Anzeigedaten für die Dashboard-Karte.
+
+        Enthält nur, was die Karte zeigt: nie Anteile, Kalender, Puffer oder Stichworte.
+        """
+        today = self.today()
+        persons = []
+        for person in self.persons.values():
+            standing = self.standing(person.id)
+            persons.append(
+                {
+                    "id": person.id,
+                    "name": person.name,
+                    "child": person.child,
+                    "color": person.color,
+                    "points": person.points,
+                    **{key: standing[key] for key in BOARD_STANDING},
+                }
+            )
+        items = [self._board_item(occ, today) for lane in (None, *self.persons) for occ in self.items_for(lane)]
+        on_demand = sorted(
+            (
+                {
+                    "task_id": task.id,
+                    "name": task.name,
+                    "category": task.category,
+                    "icon": task.icon,
+                    "duration": task.duration,
+                    "points": task.points,
+                }
+                for task in self.tasks.values()
+                if task.rhythm == ON_DEMAND and task.active
+            ),
+            key=lambda t: t["name"].casefold(),
+        )
+        return {
+            "loaded": True,
+            "auto_assign": self.auto_assign,
+            "today": today.isoformat(),
+            "season": self.season,
+            "season_week": min(self.season_week + 1, SEASON_WEEKS),
+            "season_weeks": SEASON_WEEKS,
+            "persons": persons,
+            "items": items,
+            "on_demand": on_demand,
+        }
+
+    def _board_item(self, occ: Occurrence, today: date) -> dict[str, Any]:
+        task = self.tasks[occ.task_id]
+        return {
+            "id": occ.id,
+            "task_id": task.id,
+            "name": task.name,
+            "category": task.category,
+            "icon": task.icon,
+            "duration": task.duration,
+            "points": task.points,
+            "time_of_day": task.time_of_day,
+            "due": occ.due,
+            "late": max(0, (today - date.fromisoformat(occ.due)).days),
+            "status": occ.status,
+            "assignee": occ.assignee,
+            "done_by": occ.done_by,
+            "done_at": occ.done_at,
+            "earned": occ.points,
+            "from_family": occ.from_family,
+            "manual": occ.manual,
+            "postponed": occ.postponed,
+            "can_postpone": can_postpone(task, occ, 1),
+            "max_postpone_days": task.max_postpone_days,
+        }
 
     def week_points(self, person_id: str, monday: date | None = None) -> int:
         """Punkte einer Person in der Woche ab `monday` (ohne Angabe: diese Woche)."""
@@ -359,6 +455,8 @@ class HausmanagerManager:
         if "start" in data:
             start = data["start"]
             data["start"] = start.isoformat() if isinstance(start, date) else (start or None)
+        if "icon" in data:
+            data["icon"] = (data["icon"] or "").strip() or None
         task_id = data.pop("id", None) or (slugify(data["name"]) if data.get("name") else None)
         if not task_id:
             raise HausmanagerError("Name oder ID der Aufgabe fehlt")
@@ -467,11 +565,13 @@ class HausmanagerManager:
         await self._commit()
         return occ
 
-    async def async_complete(self, occ_id: str, person_id: str | None = None) -> None:
-        """Termin abhaken, Punkte gutschreiben, Effekte als Event melden."""
+    async def async_complete(self, occ_id: str, person_id: str | None = None) -> dict[str, Any]:
+        """Termin abhaken, Punkte gutschreiben, Effekte als Event melden und zurückgeben."""
         occ = self.get_occurrence(occ_id)
         if occ.status == DONE:
-            return
+            return {"occurrence_id": occ.id, "task_id": occ.task_id, "already_done": True}
+        if occ.status != OPEN:
+            raise HausmanagerError("Nur offene Termine können abgehakt werden")
         task = self.get_task(occ.task_id)
         person_id = person_id or occ.assignee
         self._check_person(person_id)
@@ -512,6 +612,10 @@ class HausmanagerManager:
                 total=person.points,
                 week_points=after.points,
                 goal=after.goal,
+                full=after.full,
+                capped=after.capped,
+                was_capped=before.capped,
+                gained=after.stars - before.stars,
                 reached=reached,
                 bonus_star=bonus_star,
                 bonus_pot=after.pot,
@@ -524,11 +628,20 @@ class HausmanagerManager:
             )
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_COMPLETED, event)
+        return event
 
     async def async_undo(self, occ_id: str) -> None:
-        """Versehentliches Abhaken rückgängig machen, samt Punkten und Edelsteinen."""
+        """Rückgängig: Abhaken samt Punkten, Überspringen oder das letzte Aufschieben."""
         occ = self.get_occurrence(occ_id)
-        if occ.status != DONE:
+        if occ.status == SKIPPED:
+            await self._undo_skip(occ)
+            return
+        if occ.status == OPEN:
+            if occ.prev_due is not None and occ.postponed > 0:
+                occ.due = occ.prev_due
+                occ.prev_due = None
+                occ.postponed -= 1
+                await self._commit()
             return
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
@@ -547,11 +660,20 @@ class HausmanagerManager:
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_UNDONE, {"occurrence_id": occ.id, "task_id": occ.task_id})
 
+    async def _undo_skip(self, occ: Occurrence) -> None:
+        task = self.tasks.get(occ.task_id)
+        if task and task.last_done == (occ.done_at or "")[:10]:
+            task.last_done = occ.prev_last_done
+        occ.status = OPEN
+        occ.done_at = None
+        await self._commit()
+
     async def async_postpone(self, occ_id: str, days: int) -> None:
         occ = self.get_occurrence(occ_id)
         task = self.get_task(occ.task_id)
         if not can_postpone(task, occ, days):
             raise HausmanagerError(f"„{task.name}“ kann höchstens {task.max_postpone_days} Tage aufgeschoben werden")
+        occ.prev_due = occ.due
         occ.postponed += days
         occ.due = (max(date.fromisoformat(occ.due), self.today()) + timedelta(days=days)).isoformat()
         await self._commit()
@@ -563,16 +685,22 @@ class HausmanagerManager:
         occ.status = SKIPPED
         occ.done_at = self.now_iso()
         if task := self.tasks.get(occ.task_id):
+            occ.prev_last_done = task.last_done
             # Zählt für den Rhythmus wie erledigt, sonst käme eine monatliche Aufgabe am nächsten Tag wieder
             task.last_done = self.today().isoformat()
         await self._commit()
 
-    async def async_assign(self, occ_id: str, person_id: str | None) -> None:
-        """Von Hand zuteilen (None = Familienliste). Die Automatik ändert das nicht mehr."""
+    async def async_assign(self, occ_id: str, person_id: str | None, manual: bool = True) -> None:
+        """Von Hand zuteilen (None = Familienliste). Die Automatik ändert das danach nicht mehr.
+
+        `manual=False` stellt eine automatische Zuteilung wieder her, z. B. beim Rückgängig auf der Karte.
+        """
         self._check_person(person_id)
         occ = self.get_occurrence(occ_id)
+        if occ.status != OPEN:
+            raise HausmanagerError("Nur offene Termine können zugeteilt werden")
         occ.assignee = person_id
-        occ.manual = True
+        occ.manual = manual
         await self._commit()
 
     # -------------------------------------------------- Wochenziel und Saison

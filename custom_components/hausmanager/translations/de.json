@@ -118,6 +118,7 @@
           "max_postpone_days": "Max. Aufschub (Tage)",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
+          "icon": "Symbol",
           "start": "Erstmals fällig ab",
           "active": "Aktiv"
         },
@@ -130,6 +131,7 @@
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
+          "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
         }
       },
@@ -156,6 +158,7 @@
           "max_postpone_days": "Max. Aufschub (Tage)",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
+          "icon": "Symbol",
           "start": "Erstmals fällig ab",
           "active": "Aktiv"
         },
@@ -168,6 +171,7 @@
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
+          "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
         }
       },
@@ -245,7 +249,7 @@
     },
     "undo": {
       "name": "Abhaken rückgängig",
-      "description": "Setzt einen erledigten Termin zurück und zieht die Punkte wieder ab.",
+      "description": "Setzt einen erledigten oder übersprungenen Termin zurück und zieht die Punkte wieder ab. Bei einem offenen Termin nimmt es das letzte Aufschieben zurück.",
       "fields": {
         "occurrence_id": {
           "name": "Termin",
@@ -288,6 +292,10 @@
         "person": {
           "name": "Person",
           "description": "ID der Person."
+        },
+        "manual": {
+          "name": "Von Hand",
+          "description": "Aus stellt eine automatische Zuteilung wieder her, z. B. für Rückgängig."
         }
       }
     },
@@ -424,6 +432,10 @@
         "trigger_hint": {
           "name": "Hinweis zum Auslöser",
           "description": "Freier Text, z. B. was die Aufgabe auslöst."
+        },
+        "icon": {
+          "name": "Symbol",
+          "description": "Für die Hausmanager-Karte auf dem Dashboard."
         },
         "start": {
           "name": "Erstmals fällig ab",

@@ -159,6 +159,9 @@ def test_postpone_limit():
         {"max_postpone_days": -1},
         {"start": "2026-13-01"},
         {"start": "morgen"},
+        {"icon": "broom"},
+        {"icon": "mdi:"},
+        {"icon": 5},
     ],
 )
 def test_check_task_rejects(bad):
@@ -168,6 +171,7 @@ def test_check_task_rejects(bad):
 
 def test_check_task_and_person_accept_valid():
     m.check_task(task(rhythm=m.BIWEEKLY, weekday=4, week_parity="odd", time_of_day="evening"))
+    m.check_task(task(icon="mdi:broom"))
     m.check_person(m.Person(id="alex", name="Alex", color="#a1b2c3"))
     with pytest.raises(ValueError):
         m.check_person(m.Person(id="alex", name="Alex", color="blau"))

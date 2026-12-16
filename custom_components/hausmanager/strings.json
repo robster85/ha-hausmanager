@@ -118,6 +118,7 @@
           "max_postpone_days": "Max. postponement (days)",
           "area": "Area",
           "trigger_hint": "Trigger note",
+          "icon": "Icon",
           "start": "First due on",
           "active": "Active"
         },
@@ -130,6 +131,7 @@
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
+          "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
         }
       },
@@ -156,6 +158,7 @@
           "max_postpone_days": "Max. postponement (days)",
           "area": "Area",
           "trigger_hint": "Trigger note",
+          "icon": "Icon",
           "start": "First due on",
           "active": "Active"
         },
@@ -168,6 +171,7 @@
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
+          "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
         }
       },
@@ -245,7 +249,7 @@
     },
     "undo": {
       "name": "Undo completion",
-      "description": "Reopens a completed to-do item and removes its points.",
+      "description": "Reopens a completed or skipped to-do item and removes its points. On an open item it undoes the last postponement.",
       "fields": {
         "occurrence_id": {
           "name": "To-do item",
@@ -288,6 +292,10 @@
         "person": {
           "name": "Person",
           "description": "Person ID."
+        },
+        "manual": {
+          "name": "Manual",
+          "description": "Off restores an automatic assignment, e.g. for undo."
         }
       }
     },
@@ -424,6 +432,10 @@
         "trigger_hint": {
           "name": "Trigger note",
           "description": "Free text, e.g. what triggers the task."
+        },
+        "icon": {
+          "name": "Icon",
+          "description": "Shown on the Hausmanager dashboard card."
         },
         "start": {
           "name": "First due on",

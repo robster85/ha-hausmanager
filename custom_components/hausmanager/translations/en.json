@@ -118,6 +118,7 @@
           "max_postpone_days": "Max. postponement (days)",
           "area": "Area",
           "trigger_hint": "Trigger note",
+          "start": "First due on",
           "active": "Active"
         },
         "data_description": {
@@ -128,7 +129,8 @@
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
-          "trigger_hint": "Free text, e.g. what triggers the task."
+          "trigger_hint": "Free text, e.g. what triggers the task.",
+          "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
         }
       },
       "task_edit": {
@@ -154,6 +156,7 @@
           "max_postpone_days": "Max. postponement (days)",
           "area": "Area",
           "trigger_hint": "Trigger note",
+          "start": "First due on",
           "active": "Active"
         },
         "data_description": {
@@ -164,7 +167,8 @@
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
-          "trigger_hint": "Free text, e.g. what triggers the task."
+          "trigger_hint": "Free text, e.g. what triggers the task.",
+          "start": "Never due before this day. Monthly and longer without a last completion: due from this day."
         }
       },
       "task_remove": {
@@ -227,7 +231,7 @@
   "services": {
     "complete": {
       "name": "Complete task",
-      "description": "Marks a to-do item as done and credits the points.",
+      "description": "Marks a to-do item as done and credits the points. From the family list it moves to that person.",
       "fields": {
         "occurrence_id": {
           "name": "To-do item",
@@ -421,6 +425,10 @@
           "name": "Trigger note",
           "description": "Free text, e.g. what triggers the task."
         },
+        "start": {
+          "name": "First due on",
+          "description": "Never due before this day. Monthly and longer without a last completion: due from this day."
+        },
         "active": {
           "name": "Active",
           "description": "Inactive tasks are never due."
@@ -457,7 +465,7 @@
     },
     "export_data": {
       "name": "Export",
-      "description": "Returns all people, tasks and to-do items."
+      "description": "Returns all people, tasks, to-do items and the weekly score."
     }
   }
 }

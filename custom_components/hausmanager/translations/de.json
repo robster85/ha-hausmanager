@@ -118,6 +118,7 @@
           "max_postpone_days": "Max. Aufschub (Tage)",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
+          "start": "Erstmals fällig ab",
           "active": "Aktiv"
         },
         "data_description": {
@@ -128,7 +129,8 @@
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
-          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst."
+          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
+          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
         }
       },
       "task_edit": {
@@ -154,6 +156,7 @@
           "max_postpone_days": "Max. Aufschub (Tage)",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
+          "start": "Erstmals fällig ab",
           "active": "Aktiv"
         },
         "data_description": {
@@ -164,7 +167,8 @@
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
-          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst."
+          "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
+          "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
         }
       },
       "task_remove": {
@@ -227,7 +231,7 @@
   "services": {
     "complete": {
       "name": "Aufgabe abhaken",
-      "description": "Hakt einen fälligen Termin ab und schreibt die Punkte gut.",
+      "description": "Hakt einen fälligen Termin ab und schreibt die Punkte gut. Von der Familienliste aus wandert er zu dieser Person.",
       "fields": {
         "occurrence_id": {
           "name": "Termin",
@@ -421,6 +425,10 @@
           "name": "Hinweis zum Auslöser",
           "description": "Freier Text, z. B. was die Aufgabe auslöst."
         },
+        "start": {
+          "name": "Erstmals fällig ab",
+          "description": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag."
+        },
         "active": {
           "name": "Aktiv",
           "description": "Inaktive Aufgaben werden nie fällig."
@@ -457,7 +465,7 @@
     },
     "export_data": {
       "name": "Exportieren",
-      "description": "Gibt alle Personen, Aufgaben und Termine zurück."
+      "description": "Gibt alle Personen, Aufgaben, Termine und den Wochenstand zurück."
     }
   }
 }

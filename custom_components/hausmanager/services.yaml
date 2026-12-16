@@ -172,6 +172,9 @@ set_task:
     trigger_hint:
       selector:
         text:
+    start:
+      selector:
+        date:
     active:
       selector:
         boolean:

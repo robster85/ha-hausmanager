@@ -83,6 +83,7 @@ TASK_FIELDS = {
     vol.Optional("max_postpone_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=365)),
     vol.Optional("area"): _OPTIONAL_STR,
     vol.Optional("trigger_hint"): _OPTIONAL_STR,
+    vol.Optional("start"): vol.Any(None, cv.date),
     vol.Optional("active"): cv.boolean,
 }
 

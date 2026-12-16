@@ -28,20 +28,73 @@ def test_points_per_started_five_minutes(minutes, points):
     assert m.points_for(minutes) == points
 
 
-def test_milestones():
-    assert m.milestones(8, 10) == {"fireworks": True, "gems": 0}
-    assert m.milestones(10, 12) == {"fireworks": False, "gems": 0}
-    assert m.milestones(48, 52) == {"fireworks": True, "gems": 1}
-    assert m.milestones(45, 105) == {"fireworks": True, "gems": 2}
-    assert m.milestones(20, 15) == {"fireworks": False, "gems": 0}
+def test_round_half_up():
+    assert [m.round_half_up(x) for x in (0.4, 0.5, 2.5, 3.5, 5.49)] == [0, 1, 3, 4, 5]
 
 
-def test_level_and_gems():
-    assert m.level_for(0) == 1
-    assert m.level_for(99) == 1
-    assert m.level_for(100) == 2
-    assert m.gem_name(0) == m.GEMS[0]
-    assert m.gem_name(len(m.GEMS)) == m.GEMS[0]
+def test_level_needs_one_star_more_each_time():
+    # Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9, 5 bei 14 …
+    assert [m.level_for(s) for s in (0, 1, 2, 4, 5, 8, 9, 13, 14, 53, 54)] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 9, 10]
+
+
+def test_gems_every_six_stars():
+    assert [m.gems_for(s) for s in (0, 5, 6, 23, 24, 35, 36, 60, -3)] == [0, 0, 1, 3, 4, 5, 6, 6, 0]
+    assert m.gem_name(0) is None
+    assert m.gem_name(1) == "Rubin"
+    assert m.gem_name(4) == "Amethyst"  # nach einer Saison im Standard
+    assert m.gem_name(6) == m.gem_name(9) == "Diamant"
+
+
+def test_targets_follow_the_share():
+    # Erfundene Wochenarbeit von 141 Punkten, Anteile 100/100/40/20
+    assert m.targets_for(141, 100, 260) == m.Targets(full=54, goal=49, cap=25)
+    assert m.targets_for(141, 40, 260) == m.Targets(full=22, goal=20, cap=10)
+    assert m.targets_for(141, 20, 260) == m.Targets(full=11, goal=10, cap=5)
+    assert m.targets_for(2, 100, 100) == m.Targets(full=2, goal=2, cap=1)
+    for args in ((0, 100, 100), (141, 0, 260), (141, 100, 0), (1, 20, 260)):
+        assert m.targets_for(*args) == m.NO_TARGETS
+
+
+def test_score_week_goal_bonus_and_pot():
+    t = m.Targets(full=54, goal=49, cap=25)
+    below = m.score_week(40, t, 10)
+    assert (below.reached, below.extra, below.bonus, below.pot, below.stars) == (False, 0, 0, 10, 0)
+    # Ziel erreicht, aber nicht über dem vollen Anteil: kein Bonus
+    at_goal = m.score_week(54, t, 0)
+    assert (at_goal.reached, at_goal.extra, at_goal.capped, at_goal.stars) == (True, 0, False, 1)
+    more = m.score_week(60, t, 10)
+    assert (more.extra, more.pot, more.bonus, more.stars) == (6, 16, 0, 1)
+    # Bonus höchstens bis zur Grenze; ein ganzes Wochenziel im Topf gibt einen Bonusstern, der Rest bleibt
+    lots = m.score_week(80, t, 48)
+    assert (lots.extra, lots.capped, lots.bonus, lots.pot, lots.stars) == (25, True, 1, 24, 2)
+    assert m.score_week(5, m.NO_TARGETS, 7) == m.WeekScore(5, 0, 0, 0, False, 0, False, 0, 7, 0)
+    assert m.score_week(10, t, -4).pot == 0
+
+
+def test_start_date():
+    daily = task(rhythm=m.DAILY, start="2026-12-21")
+    assert not m.is_due(daily, date(2026, 12, 20))
+    assert m.is_due(daily, date(2026, 12, 21))
+    # Monatlich ohne letzte Erledigung: ab dem Startdatum fällig (am Wochentag, wenn einer gesetzt ist)
+    monthly = task(rhythm=m.MONTHLY, start="2027-01-09", weekday=5)
+    assert not m.is_due(monthly, date(2027, 1, 2))
+    assert m.is_due(monthly, date(2027, 1, 9))
+    assert m.is_due(task(rhythm=m.MONTHLY, start="2026-01-01", last_done="2026-12-01"), date(2027, 1, 1))
+
+
+def test_planned_points_count_every_due_day():
+    monday, sunday = date(2026, 12, 14), date(2026, 12, 20)
+    tasks = [
+        task(id="a", rhythm=m.DAILY, duration=10),  # 2 P an 7 Tagen
+        task(id="b", weekday=5, duration=20),  # 4 P am Samstag
+        task(id="c", rhythm=m.MONTHLY, duration=15),  # 3 P, höchstens einmal
+        task(id="d", rhythm=m.BIWEEKLY, weekday=4, week_parity="even", duration=30),  # KW 51 ist ungerade
+        task(id="e", rhythm=m.ON_DEMAND, duration=30),
+        task(id="f", rhythm=m.DAILY, duration=5, active=False),
+        task(id="g", rhythm=m.DAILY, duration=5, start="2026-12-19"),  # 1 P ab Samstag
+    ]
+    assert m.planned_points(tasks, monday, sunday) == 14 + 4 + 3 + 2
+    assert m.planned_points(tasks, date(2026, 12, 19), sunday) == 4 + 4 + 3 + 2
 
 
 def test_daily_on_demand_inactive():
@@ -104,6 +157,8 @@ def test_postpone_limit():
         {"week_parity": "both"},
         {"time_of_day": "night"},
         {"max_postpone_days": -1},
+        {"start": "2026-13-01"},
+        {"start": "morgen"},
     ],
 )
 def test_check_task_rejects(bad):
@@ -214,8 +269,9 @@ def test_check_person_rejects(bad):
 
 def test_person_defaults_and_old_data():
     # Gespeicherte Daten von 0.1 kennen die neuen Felder nicht
-    person = m.Person.from_dict({"id": "alex", "name": "Alex", "points": 12})
+    person = m.Person.from_dict({"id": "alex", "name": "Alex", "points": 12, "gems": 2})
     assert (person.share, person.calendars, person.buffer, person.load_share) == (100, [], 0, 100)
+    assert (person.points, person.stars, person.season_stars, person.pot, person.treasure) == (12, 0, 0, 0, [])
     assert m.Occurrence.from_dict({"task_id": "t", "due": "2026-12-16"}).manual is False
     m.check_person(
         m.Person(

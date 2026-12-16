@@ -1,12 +1,12 @@
 # Hausmanager
 
-Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste pro Person und eine gemeinsame Familienliste, Punkte, Level und Belohnungen beim Abhaken.
+Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste pro Person und eine gemeinsame Familienliste, Punkte, Wochenziele mit Sternen, Edelsteine und Level.
 
 *A household chore planner for Home Assistant. The user interface is available in German and English.*
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.2.1. Vorlieben, eine Wochenplanung und eine Dashboard-Karte mit Effekten sind geplant.
+> Status: frühe Version 0.3.0. Vorlieben, eine Wochenplanung und eine Dashboard-Karte mit Effekten sind geplant.
 
 ## Installation
 
@@ -23,7 +23,7 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, aktiv |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, erstmals fällig ab, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus) |
 
 Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt danach gleich, auch wenn du den Namen änderst. Wer viele Einträge auf einmal anlegen will, nimmt die Aktion `hausmanager.import_data` (Beispiel unten).
@@ -34,10 +34,22 @@ Die ID einer Person oder Aufgabe entsteht beim Anlegen aus dem Namen und bleibt 
 |---|---|
 | `todo.hausmanager_familie` | Aufgaben ohne feste Person |
 | `todo.hausmanager_<person>` | Aufgaben einer Person. Abhaken vergibt Punkte, Zurücksetzen nimmt sie wieder weg |
-| `sensor.hausmanager_<person>_punkte` | Punkte gesamt. Attribute: `level`, `week_points`, `gems`, `gem_list`, `color`, `child`, `person_entity` |
+| `sensor.hausmanager_<person>_punkte` | Punkte gesamt. Attribute siehe unten |
 | `button.hausmanager_<aufgabe>` | Pro aktiver Aufgabe mit Rhythmus „Bei Bedarf“: legt die Aufgabe für heute an |
 
-Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Abhaken auf der Familienliste vergibt keine Punkte, weil offen ist, wer es war. Dafür `hausmanager.complete` mit `person` nutzen oder die Aufgabe vorher zuteilen. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
+Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurde. Die Familienliste zeigt nur Offenes: Wer dort etwas mit `hausmanager.complete` und `person` abhakt, bekommt den Termin samt Punkten auf die eigene Liste, Rückgängig gibt ihn wieder an alle. Abhaken direkt in der Familienliste vergibt keine Punkte, weil offen ist, wer es war. Entitäten für entfernte Personen und Aufgaben verschwinden automatisch.
+
+Attribute des Punkte-Sensors:
+
+| Attribut | Inhalt |
+|---|---|
+| `week_points`, `week_goal`, `week_full` | Punkte dieser Woche, Wochenziel, voller Anteil (erst darüber zählt Bonus) |
+| `week_reached`, `week_stars` | Wochenziel erreicht, Sterne dieser Woche (Ziel plus Bonussterne) |
+| `bonus_pot`, `bonus_cap`, `bonus_capped` | Bonustopf in Punkten, höchstens zählender Bonus pro Woche, ob diese Woche voll ist |
+| `stars`, `stars_total`, `level` | Sterne der Saison, alle Sterne, Level |
+| `gems`, `gem`, `gem_list`, `treasure` | Edelsteine der Saison (Anzahl, höchster, alle), Edelsteine früherer Saisons |
+| `season`, `season_week`, `season_weeks` | Saison, ihre laufende Woche, Wochen pro Saison |
+| `person`, `child`, `color`, `person_entity` | Angaben zur Person |
 
 ## Rhythmen
 
@@ -48,6 +60,8 @@ Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurd
 | Alle 2 Wochen | am gewählten Wochentag in geraden oder ungeraden Kalenderwochen |
 | Monatlich, Quartal, Halbjährlich, Jährlich | gezählt ab der letzten Erledigung, auf Wunsch nur an einem bestimmten Wochentag |
 | Bei Bedarf | nie von selbst, nur über den Knopf oder `hausmanager.trigger` |
+
+Mit „Erstmals fällig ab“ wird eine Aufgabe vor diesem Tag nie fällig. So lassen sich z. B. monatliche Aufgaben über den Monat verteilen.
 
 Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht.
 
@@ -76,18 +90,24 @@ Anteile, Kalender und Stichworte erscheinen in keiner Entität und in keinem Att
 
 ## Punkte und Belohnungen
 
-- 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1
-- alle 10 Punkte: Feuerwerk (`fireworks: true` im Event)
-- alle 50 Punkte: ein Edelstein (Rubin, Saphir, Smaragd, Amethyst, Topas, Diamant, dann wieder von vorn)
-- Level = 1 + Punkte / 100 (abgerundet)
+Belohnt wird, wer seinen Teil schafft, nicht wer am meisten macht. Alle Ziele hängen am eigenen Anteil, deshalb haben Kinder mit kleinem Anteil dieselbe Chance auf Sterne und Edelsteine.
 
-Punkte sind nur Spielwährung.
+- **Punkte:** 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1. Punkte sind nur Spielwährung.
+- **Wochenarbeit:** Zu Wochenbeginn rechnet die Integration aus, wie viele Punkte in der Woche anfallen: alle Aufgaben mit festem Rhythmus plus der Tagesdurchschnitt der Aufgaben „bei Bedarf“ aus den letzten 4 Wochen.
+- **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet. Die Ziele stehen dann für die ganze Woche fest.
+- **Wochenziel:** 90 % des vollen Anteils. Erreicht gibt es einen Stern, einmal pro Woche.
+- **Bonustopf:** Punkte über dem vollen Anteil, pro Woche höchstens ein halbes Wochenziel. Liegt ein ganzes Wochenziel im Topf, gibt es einen Bonusstern, der Rest bleibt drin.
+- **Saison:** 26 Wochen. Wochen ohne fällige Aufgaben zählen nicht mit. Alle 6 Sterne der Saison gibt es einen Edelstein: Rubin, Saphir, Smaragd, Amethyst, Topas, Diamant. Wer jede Woche sein Ziel schafft, hat am Ende den Amethyst, Topas und Diamant gibt es nur mit Bonussternen. Zum Saisonende wandern die Edelsteine in die Schatzkiste (`treasure`), dann beginnt die Reihe neu.
+- **Level:** zählt alle Sterne, auch über Saisons hinweg. Jedes Level braucht einen Stern mehr als das vorige: Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9, 5 bei 14 …
+- Es wird nie etwas abgezogen. Gezählt wird ab dem ersten Start dieser Version, die erste Woche ab diesem Tag.
+
+Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Alex 100 % und Kim 30 %, ist Alex' voller Anteil 100 Punkte (Ziel 90, Bonus über 100 bis 45 Punkte) und Kims 30 Punkte (Ziel 27, Bonus über 30 bis 14 Punkte).
 
 ## Aktionen
 
 | Aktion | Zweck |
 |---|---|
-| `hausmanager.complete` | Termin abhaken, optional durch eine andere Person |
+| `hausmanager.complete` | Termin abhaken, optional durch eine andere Person. Von der Familienliste aus wandert er zu dieser Person |
 | `hausmanager.undo` | Abhaken rückgängig machen, samt Punkten |
 | `hausmanager.postpone` | Termin um Tage verschieben, bis zum Maximum der Aufgabe |
 | `hausmanager.skip` | Termin auslassen, ohne Punkte. Für den Rhythmus zählt er wie erledigt |
@@ -133,20 +153,21 @@ data:
       duration: 30
       weekday: sat
       max_postpone_days: 7
+      start: "2027-01-09"
 ```
 
 ## Events
 
 | Event | Daten |
 |---|---|
-| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `fireworks`, `gems` (neue Edelsteine); wenn eine Person abgehakt hat, zusätzlich `total` und `level` |
+| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
 | `hausmanager_task_undone` | `occurrence_id`, `task_id` |
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
 ## Daten
 
-Alles bleibt lokal in Home Assistant, im Speicher der Integration (`.storage/hausmanager.data`), und ist in Backups enthalten. Die Datei nicht von Hand bearbeiten, sondern die Aktionen oder den Dialog nutzen.
+Alles bleibt lokal in Home Assistant, im Speicher der Integration (`.storage/hausmanager.data`), und ist in Backups enthalten. `hausmanager.export_data` gibt auch den Wochenstand aus (`score`: Beginn der Zählung, letzte ausgewertete Woche, Saison, Ziele der laufenden Woche). Die Datei nicht von Hand bearbeiten, sondern die Aktionen oder den Dialog nutzen.
 
 ## Entwicklung
 

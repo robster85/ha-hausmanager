@@ -1,4 +1,4 @@
-"""Punkte-Sensor pro Person, mit Level und Edelsteinen als Attributen."""
+"""Punkte-Sensor pro Person. Wochenziel, Sterne, Bonustopf, Edelsteine und Level stehen in den Attributen."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import HausmanagerConfigEntry
 from .entity import HausmanagerEntity
 from .manager import HausmanagerManager, uid_points
-from .models import gem_name, level_for
 
 
 async def async_setup_entry(
@@ -51,8 +50,5 @@ class PointsSensor(HausmanagerEntity, SensorEntity):
             "child": person.child,
             "color": person.color,
             "person_entity": person.person_entity,
-            "level": level_for(person.points),
-            "week_points": self.manager.week_points(person.id),
-            "gems": person.gems,
-            "gem_list": [gem_name(i) for i in range(person.gems)],
+            **self.manager.standing(person.id),
         }

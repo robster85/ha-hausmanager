@@ -122,19 +122,13 @@ async def test_done_item_stays_until_local_midnight(hass: HomeAssistant, freezer
     await _settle(hass, freezer)
     occ = next(o for o in entry.runtime_data.occurrences.values() if o.task_id == "beispiel_taglich")
 
-    await hass.services.async_call(
-        "todo",
-        "update_item",
-        {"item": occ.id, "status": "completed"},
-        target={"entity_id": "todo.hausmanager_familie"},
-        blocking=True,
-    )
+    await hass.services.async_call(DOMAIN, "complete", {"occurrence_id": occ.id, "person": "alex"}, blocking=True)
     await hass.async_block_till_done()
     assert occ.done_at.startswith("2026-12-18T22:00")
     result = await hass.services.async_call(
-        "todo", "get_items", {}, target={"entity_id": "todo.hausmanager_familie"}, blocking=True, return_response=True
+        "todo", "get_items", {}, target={"entity_id": "todo.hausmanager_alex"}, blocking=True, return_response=True
     )
-    items = {item["uid"]: item["status"] for item in result["todo.hausmanager_familie"]["items"]}
+    items = {item["uid"]: item["status"] for item in result["todo.hausmanager_alex"]["items"]}
     assert items[occ.id] == "completed"
 
 
@@ -151,26 +145,6 @@ async def test_skip_counts_for_rhythm(hass: HomeAssistant, freezer: FrozenDateTi
     assert [o.status for o in manager.occurrences.values() if o.task_id == "beispiel_monatlich"] == ["skipped"]
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "skip", {"occurrence_id": occ.id}, blocking=True)
-
-
-async def test_fireworks_and_gem(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
-    entry = await _setup_with_sample(hass, freezer)
-    manager = entry.runtime_data
-    manager.persons["kim"].points = 48
-    events = []
-    hass.bus.async_listen("hausmanager_task_completed", lambda e: events.append(e.data))
-
-    occ = await manager.async_trigger("beispiel_bedarf", "kim")  # 5 min → 1 P → 49
-    await manager.async_complete(occ.id)
-    occ = await manager.async_trigger("beispiel_bedarf", "kim")  # → 50: Feuerwerk + Edelstein
-    await manager.async_complete(occ.id)
-    await hass.async_block_till_done()
-
-    last = max(events, key=lambda e: e["total"])
-    assert last["total"] == 50
-    assert last["fireworks"] is True
-    assert last["gems"] == ["Rubin"]
-    assert hass.states.get("sensor.hausmanager_kim_punkte").attributes["gems"] == 1
 
 
 async def test_button_triggers_family_task(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -280,6 +254,7 @@ async def test_export(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> No
     assert {p["id"] for p in data["persons"]} == {"alex", "kim"}
     assert len(data["tasks"]) == 4
     assert len(data["occurrences"]) == 3
+    assert data["score"]["season"] == 1 and data["score"]["plan"]["week"] == "2026-12-14"
 
 
 async def test_data_survives_restart(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -359,7 +334,7 @@ async def test_data_from_older_versions(
         "minor_version": 1,
         "key": "hausmanager.data",
         "data": {
-            "persons": [{"id": "alex", "name": "Alex"}],
+            "persons": [{"id": "alex", "name": "Alex", "points": 120, "gems": 2}],
             "tasks": [
                 {"id": "beispiel", "name": "Beispiel", "rhythm": "daily", "duration": 10, "last_done": "2026-12-19"}
             ],
@@ -375,8 +350,13 @@ async def test_data_from_older_versions(
         },
     }
     entry = await _setup(hass)
-    assert list(entry.runtime_data.occurrences) == ["erledigt"]
-    assert entry.runtime_data.tasks["beispiel"].last_generated == "2026-12-19"
+    manager = entry.runtime_data
+    assert list(manager.occurrences) == ["erledigt"]
+    assert manager.tasks["beispiel"].last_generated == "2026-12-19"
+    assert (manager.tracking_start, manager.closed_week, manager.season) == ("2026-12-19", "2026-12-07", 1)
+    attributes = hass.states.get("sensor.hausmanager_alex_punkte").attributes
+    assert hass.states.get("sensor.hausmanager_alex_punkte").state == "120"
+    assert (attributes["stars"], attributes["level"], attributes["gems"], attributes["season_week"]) == (0, 1, 0, 1)
 
 
 async def test_undo_restores_last_done(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

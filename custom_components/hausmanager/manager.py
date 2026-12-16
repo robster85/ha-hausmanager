@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import astuple, replace
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Any
 
@@ -30,25 +30,34 @@ from .const import (
 )
 from .models import (
     DONE,
-    GEM_EVERY,
     MAX_BUFFER,
+    NO_TARGETS,
     ON_DEMAND,
     ON_DEMAND_WINDOW,
     OPEN,
+    PLAN_HISTORY_DAYS,
+    PLAN_MIN_DAYS,
+    SEASON_WEEKS,
     SKIPPED,
     Occurrence,
     Person,
+    Targets,
     Task,
+    WeekScore,
     can_postpone,
     check_person,
     check_task,
     gem_name,
+    gems_for,
     is_busy,
     is_due,
     level_for,
     matches_keyword,
-    milestones,
     pick_assignee,
+    planned_points,
+    round_half_up,
+    score_week,
+    targets_for,
     weekday_index,
     window_for,
 )
@@ -82,8 +91,13 @@ TASK_FIELDS = {
     "max_postpone_days",
     "area",
     "trigger_hint",
+    "start",
     "active",
 }
+
+
+def monday_of(day: date) -> date:
+    return day - timedelta(days=day.weekday())
 
 
 def uid_todo(entry_id: str, person_id: str | None) -> str:
@@ -112,6 +126,12 @@ class HausmanagerManager:
         self.persons: dict[str, Person] = {}
         self.tasks: dict[str, Task] = {}
         self.occurrences: dict[str, Occurrence] = {}
+        # Wochen und Saison: ab wann gezählt wird, letzte abgeschlossene Woche, Saison, Wochenplan
+        self.tracking_start: str = ""
+        self.closed_week: str = ""
+        self.season = 1
+        self.season_week = 0  # abgeschlossene Wochen der laufenden Saison
+        self.plan: dict[str, Any] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_signature: tuple = ()
         self._reload_unsub: CALLBACK_TYPE | None = None
@@ -126,6 +146,14 @@ class HausmanagerManager:
         self.tasks = {t["id"]: Task.from_dict(t) for t in data.get("tasks", [])}
         self.occurrences = {o["id"]: Occurrence.from_dict(o) for o in data.get("occurrences", [])}
         self._fill_last_generated()
+        score = data.get("score") or {}
+        today = self.today()
+        # Daten aus 0.1/0.2: gezählt wird ab heute, die laufende Woche ist die erste der ersten Saison
+        self.tracking_start = score.get("tracking_start") or today.isoformat()
+        self.closed_week = score.get("closed_week") or (monday_of(today) - timedelta(days=7)).isoformat()
+        self.season = int(score.get("season") or 1)
+        self.season_week = int(score.get("season_week") or 0)
+        self.plan = dict(score.get("plan") or {})
         self._entity_signature = self.entity_signature()
 
     def _fill_last_generated(self) -> None:
@@ -143,6 +171,13 @@ class HausmanagerManager:
             "persons": [p.as_dict() for p in self.persons.values()],
             "tasks": [t.as_dict() for t in self.tasks.values()],
             "occurrences": [o.as_dict() for o in self.occurrences.values()],
+            "score": {
+                "tracking_start": self.tracking_start,
+                "closed_week": self.closed_week,
+                "season": self.season,
+                "season_week": self.season_week,
+                "plan": self.plan,
+            },
         }
 
     @callback
@@ -215,7 +250,10 @@ class HausmanagerManager:
         return dt_util.now().isoformat(timespec="seconds")
 
     def items_for(self, assignee: str | None) -> list[Occurrence]:
-        """Offene Termine bis heute plus heute Erledigtes für eine Liste."""
+        """Offene Termine bis heute plus heute Erledigtes für eine Liste.
+
+        Die Familienliste zeigt nur Offenes: Was dort jemand abhakt, wandert zu dieser Person.
+        """
         today = self.today().isoformat()
         result = []
         for occ in self.occurrences.values():
@@ -223,16 +261,19 @@ class HausmanagerManager:
                 continue
             if occ.status == OPEN and occ.due <= today:
                 result.append(occ)
-            elif occ.status == DONE and (occ.done_at or "")[:10] == today:
+            elif assignee is not None and occ.status == DONE and (occ.done_at or "")[:10] == today:
                 result.append(occ)
         return sorted(result, key=lambda o: (o.status != OPEN, o.due, self.tasks[o.task_id].name))
 
-    def week_points(self, person_id: str) -> int:
-        monday = (self.today() - timedelta(days=self.today().weekday())).isoformat()
+    def week_points(self, person_id: str, monday: date | None = None) -> int:
+        """Punkte einer Person in der Woche ab `monday` (ohne Angabe: diese Woche)."""
+        monday = monday or monday_of(self.today())
+        first = max(monday.isoformat(), self.tracking_start)
+        last = (monday + timedelta(days=6)).isoformat()
         return sum(
             o.points
             for o in self.occurrences.values()
-            if o.status == DONE and o.done_by == person_id and (o.done_at or "")[:10] >= monday
+            if o.status == DONE and o.done_by == person_id and first <= (o.done_at or "")[:10] <= last
         )
 
     def get_occurrence(self, occ_id: str) -> Occurrence:
@@ -315,6 +356,9 @@ class HausmanagerManager:
                 raise HausmanagerError(str(err)) from err
         if "eligible" in data:
             data["eligible"] = list(dict.fromkeys(data["eligible"] or []))
+        if "start" in data:
+            start = data["start"]
+            data["start"] = start.isoformat() if isinstance(start, date) else (start or None)
         task_id = data.pop("id", None) or (slugify(data["name"]) if data.get("name") else None)
         if not task_id:
             raise HausmanagerError("Name oder ID der Aufgabe fehlt")
@@ -373,6 +417,7 @@ class HausmanagerManager:
         Wer heute schon abgehakt hat, bekommt nach einem Neustart keinen neuen.
         """
         day = day or self.today()
+        self._close_weeks(day)
         created = 0
         for task in self.tasks.values():
             if not is_due(task, day) or task.last_generated == day.isoformat():
@@ -383,6 +428,7 @@ class HausmanagerManager:
                 self.occurrences[occ.id] = occ
                 created += 1
         self._prune(day)
+        await self.async_update_plan(day)
         await self._commit()
         if self.auto_assign:
             await self.async_auto_assign(day)
@@ -429,6 +475,8 @@ class HausmanagerManager:
         task = self.get_task(occ.task_id)
         person_id = person_id or occ.assignee
         self._check_person(person_id)
+        own = person_id is not None and occ.assignee == person_id
+        before = self.score(person_id) if person_id else None
 
         occ.status = DONE
         occ.done_by = person_id
@@ -436,6 +484,10 @@ class HausmanagerManager:
         occ.points = task.points if person_id else 0
         occ.prev_last_done = task.last_done
         task.last_done = self.today().isoformat()
+        if occ.assignee is None and person_id:
+            # Von der Familienliste aus erledigt: wandert mit den Punkten zur Person
+            occ.assignee = person_id
+            occ.from_family = True
 
         event: dict[str, Any] = {
             "occurrence_id": occ.id,
@@ -443,21 +495,32 @@ class HausmanagerManager:
             "task": task.name,
             "person": person_id,
             "points": occ.points,
+            "from_family": occ.from_family,
             "fireworks": False,
             "gems": [],
         }
-        if person_id:
+        if person_id and before is not None:
             person = self.persons[person_id]
-            before = person.points
             person.points += occ.points
-            effects = milestones(before, person.points)
-            new_gems = [gem_name(person.gems + i) for i in range(effects["gems"])]
-            person.gems += effects["gems"]
+            after = self.score(person_id)
+            stars_before, stars_after = person.season_stars + before.stars, person.season_stars + after.stars
+            total_before, total_after = person.stars + before.stars, person.stars + after.stars
+            reached = after.reached and not before.reached
+            bonus_star = after.bonus > before.bonus
+            day_done = own and not any(o.status == OPEN for o in self.items_for(person_id))
             event.update(
                 total=person.points,
-                level=level_for(person.points),
-                fireworks=effects["fireworks"],
-                gems=new_gems,
+                week_points=after.points,
+                goal=after.goal,
+                reached=reached,
+                bonus_star=bonus_star,
+                bonus_pot=after.pot,
+                stars=stars_after,
+                level=level_for(total_after),
+                level_up=level_for(total_after) > level_for(total_before),
+                gems=[gem_name(n) for n in range(gems_for(stars_before) + 1, gems_for(stars_after) + 1)],
+                day_done=day_done,
+                fireworks=reached or bonus_star or day_done,
             )
         await self._commit()
         self.hass.bus.async_fire(EVENT_TASK_COMPLETED, event)
@@ -469,10 +532,10 @@ class HausmanagerManager:
             return
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
-            before = person.points
             person.points = max(0, person.points - occ.points)
-            lost = before // GEM_EVERY - person.points // GEM_EVERY
-            person.gems = max(0, person.gems - lost)
+        if occ.from_family:
+            occ.assignee = None
+            occ.from_family = False
         task = self.tasks.get(occ.task_id)
         if task and task.last_done == (occ.done_at or "")[:10]:
             # Sonst gälte z. B. eine monatliche Aufgabe nach dem Zurücknehmen als erledigt
@@ -511,6 +574,179 @@ class HausmanagerManager:
         occ.assignee = person_id
         occ.manual = True
         await self._commit()
+
+    # -------------------------------------------------- Wochenziel und Saison
+
+    def _plan_window(self, monday: date) -> tuple[date, date]:
+        """Tage der Woche, die zählen: ab Montag, in der ersten Woche erst ab Beginn der Zählung."""
+        first = max(monday, date.fromisoformat(self.tracking_start)) if self.tracking_start else monday
+        return first, monday + timedelta(days=6)
+
+    def _week_total(self, monday: date, since: date | None = None) -> int:
+        """Punkte der Wochenarbeit: fester Rhythmus nach Plan, „bei Bedarf“ nach Durchschnitt."""
+        first, last = self._plan_window(monday)
+        if since is not None:
+            first = max(first, since)
+        if first > last:
+            return 0
+        days = (last - first).days + 1
+        return planned_points(self.tasks.values(), first, last) + round_half_up(self._on_demand_rate(first) * days)
+
+    def _on_demand_rate(self, before: date) -> float:
+        """Punkte pro Tag aus aktiven Aufgaben „bei Bedarf“ in den Tagen vor `before`."""
+        dues = [o.due for o in self.occurrences.values()]
+        if not dues:
+            return 0.0
+        start = max(before - timedelta(days=PLAN_HISTORY_DAYS), date.fromisoformat(min(dues)))
+        days = (before - start).days
+        if days <= 0:
+            return 0.0
+        first, last = start.isoformat(), (before - timedelta(days=1)).isoformat()
+        points = sum(
+            self.tasks[o.task_id].points
+            for o in self.occurrences.values()
+            if o.task_id in self.tasks
+            and self.tasks[o.task_id].rhythm == ON_DEMAND
+            and self.tasks[o.task_id].active
+            and o.status != SKIPPED
+            and first <= o.due <= last
+        )
+        return points / max(days, PLAN_MIN_DAYS)
+
+    async def async_update_plan(self, day: date | None = None) -> None:
+        """Ziele der Woche einmal festlegen, damit sie sich unter der Woche nicht ändern.
+
+        Nur eine Woche ohne Arbeit (z. B. noch keine Aufgaben) wird neu gerechnet, dann ab `day`.
+        """
+        day = day or self.today()
+        monday = monday_of(day)
+        if self.plan.get("week") == monday.isoformat() and self.plan.get("total"):
+            return
+        first, last = self._plan_window(monday)
+        first = max(first, day)
+        total = self._week_total(monday, first)
+        shares = await self._async_plan_shares(first, last) if first <= last else {}
+        shares_sum = sum(shares.values())
+        self.plan = {
+            "week": monday.isoformat(),
+            "total": total,
+            "targets": {pid: list(astuple(targets_for(total, share, shares_sum))) for pid, share in shares.items()},
+        }
+
+    async def _async_plan_shares(self, first: date, last: date) -> dict[str, float]:
+        """Durchschnittlicher Anteil jeder Person über die Tage, besondere Tage eingerechnet."""
+        tz = dt_util.get_default_time_zone()
+        wanted = {p.load_calendar for p in self.persons.values() if p.load_calendar and p.load_keywords}
+        start = datetime.combine(first, time(), tz)
+        end = datetime.combine(last + timedelta(days=1), time(), tz)
+        events = await self._async_calendar_events(wanted, start, end) if wanted else {}
+        days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        shares: dict[str, float] = {}
+        for person in self.persons.values():
+            special = []
+            if person.load_calendar and person.load_keywords:
+                special = [
+                    (ev_start, ev_end)
+                    for ev_start, ev_end, _, summary in _spans(events.get(person.load_calendar, []), tz)
+                    if matches_keyword(summary, person.load_keywords)
+                ]
+            daily = []
+            for day in days:
+                day_start = datetime.combine(day, time(), tz)
+                day_end = day_start + timedelta(days=1)
+                share = float(person.share)
+                if any(ev_start < day_end and ev_end > day_start for ev_start, ev_end in special):
+                    share = share * person.load_share / 100
+                daily.append(share)
+            shares[person.id] = sum(daily) / len(daily) if daily else float(person.share)
+        return shares
+
+    def _week_plan(self, monday: date) -> tuple[int, dict[str, Targets]]:
+        """Wochenarbeit und Ziele aller Personen, aus dem festgelegten Plan oder neu gerechnet."""
+        stored: dict[str, Any] = {}
+        if self.plan.get("week") == monday.isoformat():
+            total = int(self.plan.get("total") or 0)
+            stored = self.plan.get("targets") or {}
+        else:
+            total = self._week_total(monday)
+        shares_sum = sum(float(p.share) for p in self.persons.values())
+        targets = {}
+        for person in self.persons.values():
+            if person.id in stored:
+                targets[person.id] = Targets(*stored[person.id])
+            else:
+                targets[person.id] = targets_for(total, float(person.share), shares_sum)
+        return total, targets
+
+    def score(self, person_id: str, monday: date | None = None) -> WeekScore:
+        """Stand einer Person in der Woche ab `monday` (ohne Angabe: diese Woche)."""
+        monday = monday or monday_of(self.today())
+        _, targets = self._week_plan(monday)
+        person = self.persons.get(person_id)
+        return score_week(
+            self.week_points(person_id, monday),
+            targets.get(person_id, NO_TARGETS),
+            person.pot if person else 0,
+        )
+
+    def standing(self, person_id: str) -> dict[str, Any]:
+        """Alles, was eine Anzeige über eine Person braucht: Woche, Bonus, Sterne, Edelsteine, Saison."""
+        person = self.persons[person_id]
+        score = self.score(person_id)
+        stars = person.season_stars + score.stars
+        total = person.stars + score.stars
+        gems = gems_for(stars)
+        return {
+            "level": level_for(total),
+            "stars": stars,
+            "stars_total": total,
+            "week_points": score.points,
+            "week_goal": score.goal,
+            "week_full": score.full,
+            "week_reached": score.reached,
+            "week_stars": score.stars,
+            "bonus_pot": score.pot,
+            "bonus_cap": score.cap,
+            "bonus_capped": score.capped,
+            "gems": gems,
+            "gem": gem_name(gems),
+            "gem_list": [gem_name(n) for n in range(1, gems + 1)],
+            "treasure": [gem_name(n) for n in person.treasure if n > 0],
+            "season": self.season,
+            "season_week": min(self.season_week + 1, SEASON_WEEKS),
+            "season_weeks": SEASON_WEEKS,
+        }
+
+    def _close_weeks(self, today: date) -> None:
+        """Abgelaufene Wochen auswerten: Sterne und Bonustopf gutschreiben, Saison weiterzählen."""
+        monday = monday_of(today)
+        closed = date.fromisoformat(self.closed_week) if self.closed_week else monday - timedelta(days=7)
+        while closed + timedelta(days=7) < monday:
+            closed += timedelta(days=7)
+            self._close_week(closed)
+        self.closed_week = closed.isoformat()
+
+    def _close_week(self, monday: date) -> None:
+        total, targets = self._week_plan(monday)
+        if total <= 0:
+            return  # eine Woche ohne Arbeit, z. B. im Urlaub, zählt nicht
+        for person in self.persons.values():
+            person_targets = targets.get(person.id, NO_TARGETS)
+            if person_targets.goal <= 0:
+                continue
+            score = score_week(self.week_points(person.id, monday), person_targets, person.pot)
+            person.stars += score.stars
+            person.season_stars += score.stars
+            person.pot = score.pot
+        self.season_week += 1
+        if self.season_week >= SEASON_WEEKS:
+            # Saison vorbei: Edelsteine in die Schatzkiste, die Reihe beginnt neu
+            for person in self.persons.values():
+                person.treasure = [*person.treasure, gems_for(person.season_stars)]
+                person.season_stars = 0
+                person.pot = 0
+            self.season += 1
+            self.season_week = 0
 
     # --------------------------------------------------------------- Zuteilung
 

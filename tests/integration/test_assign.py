@@ -275,6 +275,25 @@ async def test_special_days_change_the_share(
     assert assignees.count("kim") == 3 - alex_count
 
 
+async def test_special_days_lower_the_weekly_goal(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    await _calendars(
+        hass,
+        {"calendar.alex_tage": [all_day(date(2026, 12, 19), "Ruhetag"), all_day(date(2026, 12, 20), "Ruhetag")]},
+    )
+    persons = [
+        {"name": "Alex", "load_calendar": "calendar.alex_tage", "load_keywords": ["Ruhetag"], "load_share": 50},
+        {"name": "Kim"},
+    ]
+    tasks = [daily(f"Beispiel {n}", duration=15) for n in range(3)]  # 3 × 3 P an 2 Tagen = 18 P
+    entry = await _setup(hass, freezer, persons, tasks)
+    # Alex hat an beiden Tagen den halben Anteil: voller Anteil 18 × 50 / 150 = 6 P, Kim 12 P
+    assert entry.runtime_data.plan["targets"] == {"alex": [6, 5, 3], "kim": [12, 11, 6]}
+    # Der Grund steht nirgends, nur das Ziel
+    attributes = hass.states.get("sensor.hausmanager_alex_punkte").attributes
+    assert attributes["week_goal"] == 5
+    assert not {"share", "load_share", "load_calendar", "load_keywords", "calendars"} & set(attributes)
+
+
 async def test_trigger_picks_someone_free_soon(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     # Jetzt ist es 10 Uhr, Alex hat gleich einen Termin
     await _calendars(hass, {"calendar.alex_beispiel": [appointment(local(10, 30), local(11, 30))]})

@@ -192,17 +192,19 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
             "duration": 20,
             "weekday": "sat",
             "max_postpone_days": 1,
+            "start": "2027-01-09",
             "active": True,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     task = entry.runtime_data.tasks["beispiel_bedarf"]
-    assert (task.name, task.rhythm, task.weekday, task.eligible, task.trigger_hint) == (
+    assert (task.name, task.rhythm, task.weekday, task.eligible, task.trigger_hint, task.start) == (
         "Beispiel Samstag",
         "weekly",
         5,
         [],
         None,
+        "2027-01-09",
     )
     await _settle(hass, freezer)
     assert "button.hausmanager_beispiel_bedarf" not in _registered(hass)

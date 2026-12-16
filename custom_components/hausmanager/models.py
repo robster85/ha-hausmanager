@@ -10,6 +10,7 @@ from __future__ import annotations
 import calendar
 import math
 import uuid
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 
@@ -49,9 +50,17 @@ DONE = "done"
 SKIPPED = "skipped"
 
 MINUTES_PER_POINT = 5
-FIREWORKS_EVERY = 10
-GEM_EVERY = 50
-POINTS_PER_LEVEL = 100
+
+# Wochenziel und Bonus, gemessen am vollen Anteil einer Person an der Wochenarbeit
+GOAL_PERCENT = 90  # Wochenziel in Prozent des vollen Anteils
+BONUS_CAP_PERCENT = 50  # pro Woche zählen höchstens so viel Prozent des Wochenziels als Bonus
+# Eine Saison: so viele Wochen mit Arbeit, danach beginnt die Reihe der Edelsteine neu
+SEASON_WEEKS = 26
+STARS_PER_GEM = 6
+# Aufgaben „bei Bedarf“ gehen mit ihrem Durchschnitt so vieler Tage in die Wochenarbeit ein.
+# Solange weniger als PLAN_MIN_DAYS beobachtet sind, wird durch PLAN_MIN_DAYS geteilt: lieber zu niedrig als zu hoch
+PLAN_HISTORY_DAYS = 28
+PLAN_MIN_DAYS = 7
 
 GEMS = ("Rubin", "Saphir", "Smaragd", "Amethyst", "Topas", "Diamant")
 
@@ -72,8 +81,12 @@ class Person:
     child: bool = False
     color: str = DEFAULT_COLOR
     person_entity: str | None = None  # optional: verknüpfte person.*-Entität
-    points: int = 0
-    gems: int = 0
+    points: int = 0  # alle je verdienten Punkte
+    # Sterne aus abgeschlossenen Wochen: insgesamt (für das Level) und in der laufenden Saison
+    stars: int = 0
+    season_stars: int = 0
+    pot: int = 0  # Bonustopf in Punkten
+    treasure: list[int] = field(default_factory=list)  # Edelsteine je abgeschlossener Saison
     # Automatische Zuteilung
     share: int = 100  # Anteil an der Hausarbeit in Prozent, 0 = nie automatisch
     calendars: list[str] = field(default_factory=list)  # Termine darin = keine Zeit
@@ -107,6 +120,7 @@ class Task:
     max_postpone_days: int = 3
     area: str | None = None  # optional: Bereichs-ID in Home Assistant
     trigger_hint: str | None = None  # freier Text, z. B. was die Aufgabe auslöst
+    start: str | None = None  # ISO-Datum: vorher nie fällig
     last_done: str | None = None  # ISO-Datum
     active: bool = True
     last_generated: str | None = None  # ISO-Datum des letzten Tages, an dem die Aufgabe fällig wurde
@@ -137,6 +151,7 @@ class Occurrence:
     done_at: str | None = None
     points: int = 0
     manual: bool = False  # von Hand zugeteilt: die Automatik lässt ihn in Ruhe
+    from_family: bool = False  # von der Familienliste aus erledigt und deshalb bei der Person
     prev_last_done: str | None = None  # letzte Erledigung der Aufgabe vor diesem Termin, für Rückgängig
 
     @classmethod
@@ -166,6 +181,11 @@ def check_task(task: Task) -> None:
         raise ValueError(f"Unbekannte Tageszeit: {task.time_of_day}")
     if not isinstance(task.max_postpone_days, int) or task.max_postpone_days < 0:
         raise ValueError("Der maximale Aufschub darf nicht negativ sein")
+    if task.start is not None:
+        try:
+            date.fromisoformat(task.start)
+        except (TypeError, ValueError) as err:
+            raise ValueError("Das Startdatum muss als JJJJ-MM-TT angegeben werden") from err
 
 
 def check_person(person: Person) -> None:
@@ -215,7 +235,7 @@ def weekday_index(value: int | str | None) -> int | None:
     return index
 
 
-# ------------------------------------------------------------- Punkte, Level
+# ------------------------------------------------- Punkte, Sterne, Edelsteine
 
 
 def points_for(duration_minutes: int) -> int:
@@ -223,24 +243,91 @@ def points_for(duration_minutes: int) -> int:
     return max(1, math.ceil(duration_minutes / MINUTES_PER_POINT))
 
 
-def level_for(points: int) -> int:
-    """Level ab 1, alle 100 Punkte eins höher."""
-    return 1 + max(0, points) // POINTS_PER_LEVEL
+def round_half_up(value: float) -> int:
+    """Kaufmännisch runden (2,5 wird 3), anders als round()."""
+    return math.floor(value + 0.5)
 
 
-def milestones(before: int, after: int) -> dict:
-    """Welche Effekte beim Sprung von `before` auf `after` Punkte fällig sind."""
-    if after <= before:
-        return {"fireworks": False, "gems": 0}
-    return {
-        "fireworks": after // FIREWORKS_EVERY > before // FIREWORKS_EVERY,
-        "gems": after // GEM_EVERY - before // GEM_EVERY,
-    }
+def level_for(stars: int) -> int:
+    """Level ab 1. Jedes Level braucht einen Stern mehr: Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9 …"""
+    level = 1
+    while stars >= (level + 1) * (level + 2) // 2 - 1:
+        level += 1
+    return level
 
 
-def gem_name(index: int) -> str:
-    """Name des n-ten Edelsteins (ab 0), die Typen wechseln reihum."""
-    return GEMS[index % len(GEMS)]
+def gems_for(stars: int) -> int:
+    """Edelsteine einer Saison: einer je STARS_PER_GEM Sterne, höchstens so viele, wie es Sorten gibt."""
+    return min(len(GEMS), max(0, stars) // STARS_PER_GEM)
+
+
+def gem_name(count: int) -> str | None:
+    """Der höchste Edelstein bei `count` Edelsteinen (1 = der erste), ohne Edelstein None."""
+    return GEMS[min(count, len(GEMS)) - 1] if count > 0 else None
+
+
+@dataclass(frozen=True)
+class Targets:
+    """Was eine Person in einer Woche schaffen soll, in Punkten."""
+
+    full: int  # voller Anteil an der Wochenarbeit; erst darüber zählt Bonus
+    goal: int  # Wochenziel, etwas unter dem vollen Anteil
+    cap: int  # so viele Bonuspunkte zählen pro Woche höchstens
+
+
+NO_TARGETS = Targets(0, 0, 0)
+
+
+def targets_for(total: float, share: float, shares_sum: float) -> Targets:
+    """Ziele einer Person aus der Wochenarbeit `total` und ihrem Anteil daran."""
+    if total <= 0 or share <= 0 or shares_sum <= 0:
+        return NO_TARGETS
+    full = round_half_up(total * share / shares_sum)
+    if full <= 0:
+        return NO_TARGETS
+    goal = max(1, round_half_up(full * GOAL_PERCENT / 100))
+    return Targets(full=full, goal=goal, cap=max(1, round_half_up(goal * BONUS_CAP_PERCENT / 100)))
+
+
+@dataclass(frozen=True)
+class WeekScore:
+    """Stand einer Woche: Ziel erreicht, Bonus, Sterne."""
+
+    points: int
+    goal: int
+    full: int
+    cap: int
+    reached: bool
+    extra: int  # Bonuspunkte dieser Woche
+    capped: bool  # mehr Bonus gibt es diese Woche nicht
+    bonus: int  # Bonussterne, die der Topf hergibt
+    pot: int  # was danach im Topf bleibt
+    stars: int  # Sterne dieser Woche: Ziel plus Bonus
+
+
+def score_week(points: int, targets: Targets, pot: int) -> WeekScore:
+    """Wochenziel erreicht gibt einen Stern. Punkte über dem vollen Anteil füllen den Bonustopf,
+    pro Woche bis zur Grenze; ein ganzes Wochenziel im Topf ergibt einen Bonusstern.
+    """
+    goal = targets.goal
+    pot = max(0, pot)
+    reached = goal > 0 and points >= goal
+    over = points - targets.full
+    extra = min(max(0, over), targets.cap) if reached else 0
+    raw = pot + extra
+    bonus = raw // goal if goal > 0 else 0
+    return WeekScore(
+        points=points,
+        goal=goal,
+        full=targets.full,
+        cap=targets.cap,
+        reached=reached,
+        extra=extra,
+        capped=reached and over >= targets.cap,
+        bonus=bonus,
+        pot=raw - bonus * goal,
+        stars=(1 if reached else 0) + bonus,
+    )
 
 
 # ---------------------------------------------------------------- Fälligkeit
@@ -263,6 +350,8 @@ def is_due(task: Task, day: date) -> bool:
     """
     if not task.active or task.rhythm == ON_DEMAND:
         return False
+    if task.start is not None and day.isoformat() < task.start:
+        return False
     if task.rhythm == DAILY:
         return True
 
@@ -284,6 +373,22 @@ def is_due(task: Task, day: date) -> bool:
     if task.last_done is None:
         return True
     return day >= add_months(date.fromisoformat(task.last_done), months)
+
+
+def planned_points(tasks: Iterable[Task], first: date, last: date) -> int:
+    """Punkte der Aufgaben mit festem Rhythmus, die von `first` bis `last` anfallen.
+
+    Täglich, wöchentlich und alle 2 Wochen zählt jeder fällige Tag, monatlich und
+    länger höchstens einmal, weil bis zur Erledigung kein neuer Termin entsteht.
+    """
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    total = 0
+    for task in tasks:
+        due = sum(1 for day in days if is_due(task, day))
+        if task.rhythm in MONTH_INTERVALS:
+            due = min(due, 1)
+        total += due * task.points
+    return total
 
 
 def can_postpone(task: Task, occ: Occurrence, days: int) -> bool:

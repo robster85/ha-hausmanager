@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“ oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.2.0. Vorlieben, eine Wochenplanung und eine Dashboard-Karte mit Effekten sind geplant.
+> Status: frühe Version 0.2.1. Vorlieben, eine Wochenplanung und eine Dashboard-Karte mit Effekten sind geplant.
 
 ## Installation
 
@@ -49,7 +49,7 @@ Eine Liste zeigt die fälligen offenen Aufgaben und das, was heute erledigt wurd
 | Monatlich, Quartal, Halbjährlich, Jährlich | gezählt ab der letzten Erledigung, auf Wunsch nur an einem bestimmten Wochentag |
 | Bei Bedarf | nie von selbst, nur über den Knopf oder `hausmanager.trigger` |
 
-Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin. Erledigte Termine werden nach 35 Tagen gelöscht.
+Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht.
 
 ## Zuteilung
 

@@ -109,6 +109,7 @@ class Task:
     trigger_hint: str | None = None  # freier Text, z. B. was die Aufgabe auslöst
     last_done: str | None = None  # ISO-Datum
     active: bool = True
+    last_generated: str | None = None  # ISO-Datum des letzten Tages, an dem die Aufgabe fällig wurde
 
     @classmethod
     def from_dict(cls, data: dict) -> Task:
@@ -136,6 +137,7 @@ class Occurrence:
     done_at: str | None = None
     points: int = 0
     manual: bool = False  # von Hand zugeteilt: die Automatik lässt ihn in Ruhe
+    prev_last_done: str | None = None  # letzte Erledigung der Aufgabe vor diesem Termin, für Rückgängig
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:

@@ -325,3 +325,69 @@ async def test_removing_the_integration_deletes_its_data(
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
     assert "hausmanager.data" not in hass_storage
+
+
+async def test_restart_does_not_repeat_todays_items(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Heute Abgehaktes oder Verschobenes kommt nach einem Neustart nicht noch einmal, am nächsten Tag schon."""
+    entry = await _setup_with_sample(hass, freezer)
+    manager = entry.runtime_data
+    daily = next(o for o in manager.occurrences.values() if o.task_id == "beispiel_taglich")
+    await hass.services.async_call(DOMAIN, "complete", {"occurrence_id": daily.id, "person": "alex"}, blocking=True)
+    monthly = next(o for o in manager.occurrences.values() if o.task_id == "beispiel_monatlich")
+    await hass.services.async_call(DOMAIN, "postpone", {"occurrence_id": monthly.id, "days": 1}, blocking=True)
+
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await hass.services.async_call(DOMAIN, "generate", {}, blocking=True, return_response=True)
+    assert result == {"created": 0}
+    manager = entry.runtime_data
+    assert sorted(o.task_id for o in manager.occurrences.values()) == [
+        "beispiel_monatlich",
+        "beispiel_samstag",
+        "beispiel_taglich",
+    ]
+    assert await manager.async_generate(date(2026, 12, 20)) == 1
+
+
+async def test_data_from_older_versions(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory, hass_storage: dict
+) -> None:
+    """Gespeicherte Daten ohne Erzeugungsdatum: was heute schon erledigt ist, entsteht nicht neu."""
+    freezer.move_to(SATURDAY)
+    hass_storage["hausmanager.data"] = {
+        "version": 1,
+        "minor_version": 1,
+        "key": "hausmanager.data",
+        "data": {
+            "persons": [{"id": "alex", "name": "Alex"}],
+            "tasks": [
+                {"id": "beispiel", "name": "Beispiel", "rhythm": "daily", "duration": 10, "last_done": "2026-12-19"}
+            ],
+            "occurrences": [
+                {
+                    "task_id": "beispiel",
+                    "due": "2026-12-19",
+                    "status": "done",
+                    "id": "erledigt",
+                    "done_at": "2026-12-19T09:00:00-08:00",
+                }
+            ],
+        },
+    }
+    entry = await _setup(hass)
+    assert list(entry.runtime_data.occurrences) == ["erledigt"]
+    assert entry.runtime_data.tasks["beispiel"].last_generated == "2026-12-19"
+
+
+async def test_undo_restores_last_done(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    """Zurückgenommenes Abhaken zählt nicht als Erledigung, sonst wäre eine monatliche Aufgabe weg."""
+    entry = await _setup_with_sample(hass, freezer)
+    manager = entry.runtime_data
+    task = manager.tasks["beispiel_monatlich"]
+    task.last_done = "2026-11-01"
+    occ = next(o for o in manager.occurrences.values() if o.task_id == "beispiel_monatlich")
+
+    await hass.services.async_call(DOMAIN, "complete", {"occurrence_id": occ.id, "person": "alex"}, blocking=True)
+    assert task.last_done == "2026-12-19"
+    await hass.services.async_call(DOMAIN, "undo", {"occurrence_id": occ.id}, blocking=True)
+    assert (task.last_done, occ.status) == ("2026-11-01", "open")

@@ -125,7 +125,15 @@ class HausmanagerManager:
         self.persons = {p["id"]: Person.from_dict(p) for p in data.get("persons", [])}
         self.tasks = {t["id"]: Task.from_dict(t) for t in data.get("tasks", [])}
         self.occurrences = {o["id"]: Occurrence.from_dict(o) for o in data.get("occurrences", [])}
+        self._fill_last_generated()
         self._entity_signature = self.entity_signature()
+
+    def _fill_last_generated(self) -> None:
+        """Daten aus 0.1/0.2: der späteste Termin einer Aufgabe gilt als zuletzt erzeugt."""
+        for task in self.tasks.values():
+            if task.last_generated is None:
+                dues = [o.due for o in self.occurrences.values() if o.task_id == task.id]
+                task.last_generated = max(dues) if dues else None
 
     async def async_save(self) -> None:
         await self._store.async_save(self.export())
@@ -359,11 +367,18 @@ class HausmanagerManager:
     # ------------------------------------------------------------------ Termine
 
     async def async_generate(self, day: date | None = None) -> int:
-        """Fällige Termine für `day` anlegen. Pro Aufgabe höchstens ein offener."""
+        """Fällige Termine für `day` anlegen.
+
+        Pro Aufgabe höchstens ein offener Termin und höchstens einer pro Tag:
+        Wer heute schon abgehakt hat, bekommt nach einem Neustart keinen neuen.
+        """
         day = day or self.today()
         created = 0
         for task in self.tasks.values():
-            if is_due(task, day) and not self._has_open(task.id):
+            if not is_due(task, day) or task.last_generated == day.isoformat():
+                continue
+            task.last_generated = day.isoformat()
+            if not self._has_open(task.id):
                 occ = Occurrence(task_id=task.id, due=day.isoformat(), assignee=self._initial_assignee(task))
                 self.occurrences[occ.id] = occ
                 created += 1
@@ -419,6 +434,7 @@ class HausmanagerManager:
         occ.done_by = person_id
         occ.done_at = self.now_iso()
         occ.points = task.points if person_id else 0
+        occ.prev_last_done = task.last_done
         task.last_done = self.today().isoformat()
 
         event: dict[str, Any] = {
@@ -457,6 +473,10 @@ class HausmanagerManager:
             person.points = max(0, person.points - occ.points)
             lost = before // GEM_EVERY - person.points // GEM_EVERY
             person.gems = max(0, person.gems - lost)
+        task = self.tasks.get(occ.task_id)
+        if task and task.last_done == (occ.done_at or "")[:10]:
+            # Sonst gälte z. B. eine monatliche Aufgabe nach dem Zurücknehmen als erledigt
+            task.last_done = occ.prev_last_done
         occ.status = OPEN
         occ.done_by = None
         occ.done_at = None

@@ -115,13 +115,16 @@ async def test_off_by_default_and_switched_in_settings(hass: HomeAssistant, free
     result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "settings"})
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "settings"
-    assert result["data_schema"]({}) == {"auto_assign": False}
-    result = await hass.config_entries.options.async_configure(result["flow_id"], {"auto_assign": True})
+    table = "6:20, 8:25, 10:30, 12:40, 14:50, 16:60"
+    assert result["data_schema"]({}) == {"auto_assign": False, "age_shares": table}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"auto_assign": True, "age_shares": table}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
     # Einschalten verteilt sofort, was offen ist
-    assert entry.options == AUTO
+    assert entry.options == {**AUTO, "age_shares": table, "experiences": []}
     assert sorted(_assignees(entry).values()) == ["alex", "kim"]
     assert hass.states.get("todo.hausmanager_familie").state == "0"
 

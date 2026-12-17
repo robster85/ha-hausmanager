@@ -74,6 +74,22 @@ PLAN_MIN_DAYS = 7
 
 GEMS = ("Rubin", "Saphir", "Smaragd", "Amethyst", "Topas", "Diamant")
 
+# Regeln, nach denen der Wochenplan gerechnet ist. Ein gespeicherter Plan mit älteren Regeln wird für die
+# laufende Woche neu gerechnet (2: Gewicht je Aufgabe, Anteil nach Alter)
+PLAN_RULES = 2
+
+# Wie stark eine Aufgabe zählt; „keine“: nur abhaken, nicht im Wochenziel
+WEIGHT_FULL = "full"
+WEIGHT_HALF = "half"
+WEIGHT_NONE = "none"
+POINT_WEIGHTS = {WEIGHT_FULL: 1.0, WEIGHT_HALF: 0.5, WEIGHT_NONE: 0.0}
+
+# Anteil von Kindern nach Alter: (ab Alter, Anteil in Prozent).
+# Gilt für Kinder mit Geburtstag; jüngere als die erste Stufe bekommen deren Anteil.
+AGE_SHARES = ((6, 20), (8, 25), (10, 30), (12, 40), (14, 50), (16, 60))
+MAX_SHARE_OFFSET = 50  # Zu- oder Abschlag auf den Anteil nach Alter, in Prozentpunkten
+MAX_THANKS = 120  # Zeichen für den Danke-Satz einer Aufgabe
+
 # Vorlieben einer Person für eine Aufgabe. Ohne Angabe: noch nicht bewertet, zählt wie egal
 LIKE = "like"
 NEUTRAL = "neutral"
@@ -118,6 +134,11 @@ class Person:
     # Fürs Profil: abgeschlossene Wochen (siehe week_record) und Zähler der laufenden Saison (siehe new_stats)
     history: list[dict] = field(default_factory=list)
     stats: dict = field(default_factory=dict)
+    # Geburtstag (ISO-Datum) für den Anteil nach Alter (nur Kinder), Zu- oder Abschlag darauf,
+    # und ob die Person Punkte und Sterne sehen will
+    birthday: str | None = None
+    share_offset: int = 0
+    show_points: bool = True
 
     @classmethod
     def from_dict(cls, data: dict) -> Person:
@@ -158,6 +179,9 @@ class Task:
     day_calendar: str | None = None
     # Eigene Pflicht der fest zuständigen Person: zählt nur für ihr Wochenziel, nicht zur gemeinsamen Hausarbeit
     own_duty: bool = False
+    # Wie stark die Aufgabe zählt (full / half / none) und ein Satz, der beim Abhaken dankt
+    point_weight: str = WEIGHT_FULL
+    thanks: str | None = None
     last_done: str | None = None  # ISO-Datum
     active: bool = True
     last_generated: str | None = None  # ISO-Datum des letzten Tages, an dem die Aufgabe fällig wurde
@@ -251,6 +275,10 @@ def check_task(task: Task) -> None:
         raise ValueError("Der Kalender für die Tage muss eine calendar.*-Entität sein")
     if task.own_duty and not task.default_assignee:
         raise ValueError("Eine eigene Pflicht braucht eine fest zuständige Person")
+    if task.point_weight not in POINT_WEIGHTS:
+        raise ValueError("Das Gewicht der Punkte muss full, half oder none sein")
+    if task.thanks is not None and (not isinstance(task.thanks, str) or len(task.thanks) > MAX_THANKS):
+        raise ValueError(f"Der Danke-Satz darf höchstens {MAX_THANKS} Zeichen haben")
 
 
 def check_person(person: Person) -> None:
@@ -273,6 +301,15 @@ def check_person(person: Person) -> None:
         isinstance(k, str) and v in PREFERENCES for k, v in person.prefs.items()
     ):
         raise ValueError("Vorlieben müssen like, neutral oder dislike sein")
+    if person.birthday is not None:
+        try:
+            date.fromisoformat(person.birthday)
+        except (TypeError, ValueError) as err:
+            raise ValueError("Der Geburtstag muss als JJJJ-MM-TT angegeben werden") from err
+    if not _is_int(person.share_offset) or not -MAX_SHARE_OFFSET <= person.share_offset <= MAX_SHARE_OFFSET:
+        raise ValueError(f"Der Zu- oder Abschlag muss zwischen -{MAX_SHARE_OFFSET} und {MAX_SHARE_OFFSET} liegen")
+    if not isinstance(person.show_points, bool):
+        raise ValueError("„Punkte anzeigen“ muss true oder false sein")
 
 
 def _is_int(value: object) -> bool:
@@ -320,6 +357,54 @@ def points_for(duration_minutes: int) -> int:
     return max(1, math.ceil(duration_minutes / MINUTES_PER_POINT))
 
 
+def weighted_points(task: Task) -> int:
+    """Punkte einer Aufgabe nach ihrem Gewicht: halb zählt die halbe Dauer, keine gar nicht."""
+    weight = POINT_WEIGHTS.get(task.point_weight, 1.0)
+    if weight <= 0:
+        return 0
+    return points_for(math.ceil(task.duration * weight))
+
+
+def age_on(birthday: date, day: date) -> int:
+    """Alter in ganzen Jahren an `day`."""
+    return day.year - birthday.year - ((day.month, day.day) < (birthday.month, birthday.day))
+
+
+def share_for_age(age: int, table: tuple[tuple[int, int], ...] = AGE_SHARES) -> int:
+    """Anteil nach der Alterstabelle: die letzte Stufe, deren Alter erreicht ist (jünger: die erste)."""
+    share = table[0][1]
+    for min_age, value in table:
+        if age >= min_age:
+            share = value
+    return share
+
+
+def parse_age_shares(text: str) -> tuple[tuple[int, int], ...]:
+    """Alterstabelle aus Text wie „6:20, 8:25, 10:30“. Wirft ValueError mit verständlicher Meldung."""
+    table = []
+    for part in str(text).replace(";", ",").replace("\n", ",").split(","):
+        if not part.strip():
+            continue
+        age, sep, share = part.partition(":")
+        try:
+            row = (int(age.strip()), int(share.strip()))
+        except ValueError as err:
+            raise ValueError(f"„{part.strip()}“ ist keine Stufe wie 8:25") from err
+        if not sep or not 0 <= row[0] <= 99 or not 0 <= row[1] <= 100:
+            raise ValueError(f"„{part.strip()}“: Alter 0 bis 99, Anteil 0 bis 100")
+        table.append(row)
+    if not table:
+        raise ValueError("Die Alterstabelle braucht mindestens eine Stufe")
+    ages = [age for age, _ in table]
+    if len(set(ages)) != len(ages):
+        raise ValueError("Jedes Alter darf nur einmal vorkommen")
+    return tuple(sorted(table))
+
+
+def format_age_shares(table: tuple[tuple[int, int], ...]) -> str:
+    return ", ".join(f"{age}:{share}" for age, share in table)
+
+
 def round_half_up(value: float) -> int:
     """Kaufmännisch runden (2,5 wird 3), anders als round()."""
     return math.floor(value + 0.5)
@@ -339,11 +424,14 @@ def gems_for(stars: int) -> int:
 
 
 def new_stats(done_total: int = 0) -> dict:
-    """Zähler einer Saison fürs Profil: erledigt, davon pünktlich, je Aufgabe. done_total zählt über alle Saisons."""
-    return {"done": 0, "on_time": 0, "tasks": {}, "done_total": done_total}
+    """Zähler einer Saison fürs Profil: erledigt, davon pünktlich, für andere übernommen, je Aufgabe.
+
+    done_total zählt über alle Saisons.
+    """
+    return {"done": 0, "on_time": 0, "helped": 0, "tasks": {}, "done_total": done_total}
 
 
-def count_done(stats: dict, task_id: str, on_time: bool, sign: int = 1) -> dict:
+def count_done(stats: dict, task_id: str, on_time: bool, sign: int = 1, helped: bool = False) -> dict:
     """Ein Erledigen zählen (sign 1) oder zurücknehmen (sign -1). Nie unter null."""
     stats = {**new_stats(), **stats}
     tasks = dict(stats["tasks"])
@@ -353,6 +441,7 @@ def count_done(stats: dict, task_id: str, on_time: bool, sign: int = 1) -> dict:
     return {
         "done": max(0, stats["done"] + sign),
         "on_time": max(0, stats["on_time"] + (sign if on_time else 0)),
+        "helped": max(0, stats["helped"] + (sign if helped else 0)),
         "tasks": tasks,
         "done_total": max(0, stats["done_total"] + sign),
     }
@@ -498,7 +587,13 @@ def is_due(task: Task, day: date) -> bool:
     return day >= add_months(date.fromisoformat(task.last_done), months)
 
 
-def planned_points(tasks: Iterable[Task], first: date, last: date, due: Callable[[Task, date], bool] = is_due) -> int:
+def planned_points(
+    tasks: Iterable[Task],
+    first: date,
+    last: date,
+    due: Callable[[Task, date], bool] = is_due,
+    points: Callable[[Task], int] | None = None,
+) -> int:
     """Punkte der Aufgaben mit festem Rhythmus, die von `first` bis `last` anfallen.
 
     Täglich, wöchentlich und alle 2 Wochen zählt jeder fällige Tag, monatlich und
@@ -510,7 +605,7 @@ def planned_points(tasks: Iterable[Task], first: date, last: date, due: Callable
         count = sum(1 for day in days if due(task, day))
         if task.rhythm in MONTH_INTERVALS:
             count = min(count, 1)
-        total += count * task.points
+        total += count * (points(task) if points else task.points)
     return total
 
 

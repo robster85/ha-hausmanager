@@ -127,23 +127,29 @@ def ws_profiles_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveC
         vol.Required("person_id"): str,
         vol.Optional("name"): vol.All(str, vol.Length(min=1, max=40)),
         vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+        vol.Optional("show_points"): bool,
     }
 )
 @websocket_api.async_response
 async def ws_profile_update(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Anzeigename und Farbe ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“."""
+    """Anzeigename, Farbe und „Punkte anzeigen“ ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“."""
     manager = _loaded_manager(hass)
     if manager is None:
         connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
         return
     try:
-        person = await manager.async_update_profile(msg["person_id"], msg.get("name"), msg.get("color"))
+        person = await manager.async_update_profile(
+            msg["person_id"], msg.get("name"), msg.get("color"), msg.get("show_points")
+        )
     except HausmanagerError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return
-    connection.send_result(msg["id"], {"person_id": person.id, "name": person.name, "color": person.color})
+    connection.send_result(
+        msg["id"],
+        {"person_id": person.id, "name": person.name, "color": person.color, "show_points": person.show_points},
+    )
 
 
 # --------------------------------------------------------------- Pflege (nur Admins)

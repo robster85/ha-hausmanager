@@ -84,7 +84,12 @@ async def test_weekly_goal_gives_a_star(hass: HomeAssistant, freezer: FrozenDate
     entry = await _setup(hass, freezer)
     manager = entry.runtime_data
     # Gezählt wird ab dem ersten Tag, also nur Samstag und Sonntag
-    assert manager.plan == {"week": "2026-12-14", "total": 11, "targets": {"alex": [6, 5, 3], "kim": [6, 5, 3]}}
+    assert manager.plan == {
+        "week": "2026-12-14",
+        "rules": 2,
+        "total": 11,
+        "targets": {"alex": [6, 5, 3], "kim": [6, 5, 3]},
+    }
     kim = _standing(hass, "kim")
     assert (kim["week_points"], kim["week_goal"], kim["week_full"], kim["bonus_cap"]) == (0, 5, 6, 3)
     assert (kim["stars"], kim["level"], kim["gem"], kim["season"], kim["season_week"], kim["season_weeks"]) == (
@@ -197,7 +202,12 @@ async def test_week_end_banks_stars(hass: HomeAssistant, freezer: FrozenDateTime
     )
     # Neue Woche: 7 × 2 + 4 + 3 (monatlich noch offen) + Bedarf (1 P in 2 Tagen, geteilt durch mindestens 7 Tage,
     # mal 7 Tage = 1) = 22
-    assert manager.plan == {"week": "2026-12-21", "total": 22, "targets": {"alex": [11, 10, 5], "kim": [11, 10, 5]}}
+    assert manager.plan == {
+        "week": "2026-12-21",
+        "rules": 2,
+        "total": 22,
+        "targets": {"alex": [11, 10, 5], "kim": [11, 10, 5]},
+    }
 
     # Unter der Woche bleibt das Ziel, auch wenn eine Aufgabe dazukommt
     await hass.services.async_call(

@@ -49,6 +49,7 @@ from .const import (
     SERVICE_EXPORT_DATA,
     SERVICE_GENERATE,
     SERVICE_IMPORT_DATA,
+    SERVICE_NEW_SEASON,
     SERVICE_POSTPONE,
     SERVICE_PULL,
     SERVICE_RELEASE,
@@ -211,6 +212,9 @@ def _register_services(hass: HomeAssistant) -> None:
     async def auto_assign(call: ServiceCall) -> ServiceResponse:
         return {"assigned": await _run(_manager(hass).async_auto_assign())}
 
+    async def new_season(call: ServiceCall) -> None:
+        await _run(_manager(hass).async_new_season())
+
     async def set_person(call: ServiceCall) -> ServiceResponse:
         data = dict(call.data)
         if person_id := data.pop(ATTR_PERSON_ID, None):
@@ -294,3 +298,4 @@ def _register_services(hass: HomeAssistant) -> None:
         optional,
     )
     register_admin(SERVICE_EXPORT_DATA, export_data, {}, SupportsResponse.ONLY)
+    register_admin(SERVICE_NEW_SEASON, new_season, {})

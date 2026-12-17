@@ -26,12 +26,16 @@
       },
       "settings": {
         "title": "Settings",
-        "description": "",
+        "description": "{error}",
         "data": {
-          "auto_assign": "Assign automatically"
+          "auto_assign": "Assign automatically",
+          "age_shares": "Share by age",
+          "experiences": "Shared treats"
         },
         "data_description": {
-          "auto_assign": "New to-do items go to whoever is eligible, has time and has done the least this week relative to their share. Manually assigned items stay as they are."
+          "auto_assign": "New to-do items go to whoever is eligible, has time and has done the least this week relative to their share. Manually assigned items stay as they are.",
+          "age_shares": "For children with a birthday: from age:share, e.g. 6:20, 8:25. Younger children get the first step.",
+          "experiences": "When the family star is reached, the children take turns choosing one of these."
         }
       },
       "person_add": {
@@ -47,7 +51,10 @@
           "buffer": "Buffer around appointments",
           "load_calendar": "Calendar for special days",
           "load_keywords": "Keywords",
-          "load_share": "Share on special days"
+          "load_share": "Share on special days",
+          "birthday": "Birthday",
+          "share_offset": "Plus or minus on the share",
+          "show_points": "Show points"
         },
         "data_description": {
           "child": "Children can later get their own quotas and rewards.",
@@ -58,7 +65,10 @@
           "buffer": "Minutes before and after each appointment, e.g. for travel.",
           "load_calendar": "Optional. On days with an event whose title contains one of the keywords, the share on special days applies.",
           "load_keywords": "Case doesn't matter.",
-          "load_share": "Percent of the normal share, e.g. 50 % means half as much."
+          "load_share": "Percent of the normal share, e.g. 50 % means half as much.",
+          "birthday": "Children only: the share then follows the age table under Settings and rises on the birthday. Stays in Home Assistant.",
+          "share_offset": "Children with a birthday: added to the share from the age table, e.g. -5 for a long commute.",
+          "show_points": "Off: points, stars and rings are hidden for this person, the tasks stay."
         }
       },
       "person_edit": {
@@ -81,7 +91,10 @@
           "buffer": "Buffer around appointments",
           "load_calendar": "Calendar for special days",
           "load_keywords": "Keywords",
-          "load_share": "Share on special days"
+          "load_share": "Share on special days",
+          "birthday": "Birthday",
+          "share_offset": "Plus or minus on the share",
+          "show_points": "Show points"
         },
         "data_description": {
           "child": "Children can later get their own quotas and rewards.",
@@ -92,7 +105,10 @@
           "buffer": "Minutes before and after each appointment, e.g. for travel.",
           "load_calendar": "Optional. On days with an event whose title contains one of the keywords, the share on special days applies.",
           "load_keywords": "Case doesn't matter.",
-          "load_share": "Percent of the normal share, e.g. 50 % means half as much."
+          "load_share": "Percent of the normal share, e.g. 50 % means half as much.",
+          "birthday": "Children only: the share then follows the age table under Settings and rises on the birthday. Stays in Home Assistant.",
+          "share_offset": "Children with a birthday: added to the share from the age table, e.g. -5 for a long commute.",
+          "show_points": "Off: points, stars and rings are hidden for this person, the tasks stay."
         }
       },
       "person_remove": {
@@ -125,7 +141,9 @@
           "start": "First due on",
           "then": "Then",
           "then_wait": "Wait before",
-          "active": "Active"
+          "active": "Active",
+          "point_weight": "Points",
+          "thanks": "Thank-you line"
         },
         "data_description": {
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
@@ -142,7 +160,9 @@
           "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
           "then": "Follow-up tasks: due once this task is done, each time anew. Usually on demand.",
-          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card)."
+          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card).",
+          "point_weight": "Full, half (counts half the duration) or none: just tick it off, not part of the weekly goal.",
+          "thanks": "Shown when ticking it off, e.g. what is better now. Optional."
         }
       },
       "task_edit": {
@@ -175,7 +195,9 @@
           "start": "First due on",
           "then": "Then",
           "then_wait": "Wait before",
-          "active": "Active"
+          "active": "Active",
+          "point_weight": "Points",
+          "thanks": "Thank-you line"
         },
         "data_description": {
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
@@ -192,7 +214,9 @@
           "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
           "then": "Follow-up tasks: due once this task is done, each time anew. Usually on demand.",
-          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card)."
+          "then_wait": "Minutes until the follow-up tasks are due. 0: right away. Empty: they wait until something releases them (button, action Release or the dashboard card).",
+          "point_weight": "Full, half (counts half the duration) or none: just tick it off, not part of the weekly goal.",
+          "thanks": "Shown when ticking it off, e.g. what is better now. Optional."
         }
       },
       "task_remove": {
@@ -256,6 +280,13 @@
         "like": "Like",
         "neutral": "Don't mind",
         "dislike": "Rather not"
+      }
+    },
+    "point_weight": {
+      "options": {
+        "full": "Full",
+        "half": "Half",
+        "none": "None"
       }
     }
   },
@@ -449,6 +480,18 @@
         "prefs": {
           "name": "Preferences",
           "description": "Task ID to like, neutral or dislike. Replaces all preferences of the person."
+        },
+        "birthday": {
+          "name": "Birthday",
+          "description": "Children only: the share then follows the age table under Settings and rises on the birthday. Stays in Home Assistant."
+        },
+        "share_offset": {
+          "name": "Plus or minus on the share",
+          "description": "Children with a birthday: added to the share from the age table, e.g. -5 for a long commute."
+        },
+        "show_points": {
+          "name": "Show points",
+          "description": "Off: points, stars and rings are hidden for this person, the tasks stay."
         }
       }
     },
@@ -549,6 +592,14 @@
         "active": {
           "name": "Active",
           "description": "Inactive tasks are never due."
+        },
+        "point_weight": {
+          "name": "Points",
+          "description": "Full, half (counts half the duration) or none: just tick it off, not part of the weekly goal."
+        },
+        "thanks": {
+          "name": "Thank-you line",
+          "description": "Shown when ticking it off, e.g. what is better now. Optional."
         }
       }
     },
@@ -583,6 +634,10 @@
     "export_data": {
       "name": "Export",
       "description": "Returns all people, tasks, to-do items and the weekly score."
+    },
+    "new_season": {
+      "name": "Start a new season",
+      "description": "Ends the current season now: gems go to the treasure chest, the season starts again with a ruby. Level and total stars stay."
     }
   }
 }

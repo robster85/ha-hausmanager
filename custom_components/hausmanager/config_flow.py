@@ -20,21 +20,27 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import CONF_AUTO_ASSIGN, DOMAIN
+from .const import CONF_AGE_SHARES, CONF_AUTO_ASSIGN, CONF_EXPERIENCES, DOMAIN
 from .manager import HausmanagerError, HausmanagerManager
 from .models import (
     DEFAULT_CATEGORY,
     DEFAULT_COLOR,
     MAX_BUFFER,
     MAX_DEADLINE_DAYS,
+    MAX_SHARE_OFFSET,
+    MAX_THANKS,
     MAX_THEN_WAIT,
+    POINT_WEIGHTS,
     RHYTHMS,
     TIMES_OF_DAY,
     WEEK_PARITIES,
     WEEKDAYS,
     WEEKLY,
+    WEIGHT_FULL,
     Person,
     Task,
+    format_age_shares,
+    parse_age_shares,
 )
 
 MENU = ["person_add", "person_edit", "person_remove", "task_add", "task_edit", "task_remove", "settings"]
@@ -129,6 +135,13 @@ def _person_schema(current: Person | None) -> vol.Schema:
                 "load_keywords", description=_suggest(current.load_keywords if current else None)
             ): sel.TextSelector(sel.TextSelectorConfig(multiple=True)),
             vol.Required("load_share", default=current.load_share if current else 100): _percent(),
+            vol.Optional("birthday", description=_suggest(current.birthday if current else None)): sel.DateSelector(),
+            vol.Required("share_offset", default=current.share_offset if current else 0): sel.NumberSelector(
+                sel.NumberSelectorConfig(
+                    min=-MAX_SHARE_OFFSET, max=MAX_SHARE_OFFSET, step=5, mode=sel.NumberSelectorMode.BOX
+                )
+            ),
+            vol.Required("show_points", default=current.show_points if current else True): sel.BooleanSelector(),
         }
     )
 
@@ -151,6 +164,9 @@ def _person_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "load_calendar": user_input.get("load_calendar") or None,
         "load_keywords": [k.strip() for k in user_input.get("load_keywords") or [] if k.strip()],
         "load_share": int(user_input.get("load_share", 100)),
+        "birthday": user_input.get("birthday") or None,
+        "share_offset": int(user_input.get("share_offset") or 0),
+        "show_points": bool(user_input.get("show_points", True)),
     }
 
 
@@ -198,6 +214,10 @@ def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schem
                 sel.EntitySelectorConfig(domain="calendar")
             ),
             vol.Required("own_duty", default=c.own_duty if c else False): sel.BooleanSelector(),
+            vol.Required("point_weight", default=c.point_weight if c else WEIGHT_FULL): _select(
+                list(POINT_WEIGHTS), "point_weight"
+            ),
+            vol.Optional("thanks", description=_suggest(c.thanks if c else None)): sel.TextSelector(),
             vol.Optional("area", description=_suggest(c.area if c else None)): sel.AreaSelector(),
             vol.Optional("trigger_hint", description=_suggest(c.trigger_hint if c else None)): sel.TextSelector(),
             vol.Optional("icon", description=_suggest(c.icon if c else None)): sel.IconSelector(),
@@ -235,6 +255,8 @@ def _task_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "deadline_days": int(user_input.get("deadline_days") or 0),
         "day_calendar": user_input.get("day_calendar") or None,
         "own_duty": bool(user_input.get("own_duty", False)),
+        "point_weight": user_input.get("point_weight") or WEIGHT_FULL,
+        "thanks": (user_input.get("thanks") or "").strip()[:MAX_THANKS] or None,
         "area": user_input.get("area") or None,
         "trigger_hint": (user_input.get("trigger_hint") or "").strip() or None,
         "icon": user_input.get("icon") or None,
@@ -382,9 +404,34 @@ class HausmanagerOptionsFlow(OptionsFlow):
     # Einstellungen -----------------------------------------------------------
 
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
         if user_input is not None:
-            return self.async_create_entry(
-                data={**self.config_entry.options, CONF_AUTO_ASSIGN: bool(user_input[CONF_AUTO_ASSIGN])}
-            )
-        schema = vol.Schema({vol.Required(CONF_AUTO_ASSIGN, default=self._manager.auto_assign): sel.BooleanSelector()})
-        return self.async_show_form(step_id="settings", data_schema=schema)
+            try:
+                table = parse_age_shares(user_input.get(CONF_AGE_SHARES) or "")
+            except ValueError as err:
+                errors[CONF_AGE_SHARES] = "invalid"
+                placeholders["error"] = str(err)
+            else:
+                experiences = [e.strip() for e in user_input.get(CONF_EXPERIENCES) or [] if e.strip()]
+                return self.async_create_entry(
+                    data={
+                        **self.config_entry.options,
+                        CONF_AUTO_ASSIGN: bool(user_input[CONF_AUTO_ASSIGN]),
+                        CONF_AGE_SHARES: format_age_shares(table),
+                        CONF_EXPERIENCES: experiences,
+                    }
+                )
+        manager = self._manager
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_AUTO_ASSIGN, default=manager.auto_assign): sel.BooleanSelector(),
+                vol.Required(CONF_AGE_SHARES, default=format_age_shares(manager.age_shares)): sel.TextSelector(),
+                vol.Optional(CONF_EXPERIENCES, description=_suggest(manager.experiences or None)): sel.TextSelector(
+                    sel.TextSelectorConfig(multiple=True)
+                ),
+            }
+        )
+        return self.async_show_form(
+            step_id="settings", data_schema=schema, errors=errors, description_placeholders=placeholders
+        )

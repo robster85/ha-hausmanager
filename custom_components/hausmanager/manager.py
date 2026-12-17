@@ -21,7 +21,9 @@ from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
+    CONF_AGE_SHARES,
     CONF_AUTO_ASSIGN,
+    CONF_EXPERIENCES,
     EVENT_TASK_COMPLETED,
     EVENT_TASK_RELEASED,
     EVENT_TASK_UNDONE,
@@ -35,6 +37,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import (
+    AGE_SHARES,
     DAILY,
     DONE,
     HISTORY_WEEKS,
@@ -45,6 +48,7 @@ from .models import (
     OPEN,
     PLAN_HISTORY_DAYS,
     PLAN_MIN_DAYS,
+    PLAN_RULES,
     PREFERENCES,
     SEASON_WEEKS,
     SKIPPED,
@@ -55,6 +59,7 @@ from .models import (
     Targets,
     Task,
     WeekScore,
+    age_on,
     can_postpone,
     check_person,
     check_task,
@@ -66,16 +71,19 @@ from .models import (
     level_for,
     matches_keyword,
     new_stats,
+    parse_age_shares,
     pick_assignee,
     planned_points,
     preference_factors,
     round_half_up,
     score_week,
+    share_for_age,
     streak,
     targets_for,
     targets_from_full,
     week_record,
     weekday_list,
+    weighted_points,
     window_for,
 )
 
@@ -94,6 +102,9 @@ PERSON_FIELDS = {
     "load_keywords",
     "load_share",
     "prefs",
+    "birthday",
+    "share_offset",
+    "show_points",
 }
 TASK_FIELDS = {
     "id",
@@ -116,6 +127,8 @@ TASK_FIELDS = {
     "deadline_days",
     "day_calendar",
     "own_duty",
+    "point_weight",
+    "thanks",
     "active",
 }
 
@@ -136,6 +149,7 @@ BOARD_STANDING = (
     "week_full",
     "week_reached",
     "week_stars",
+    "week_percent",
     "bonus_pot",
     "bonus_cap",
     "bonus_capped",
@@ -182,6 +196,12 @@ class HausmanagerManager:
         self.season = 1
         self.season_week = 0  # abgeschlossene Wochen der laufenden Saison
         self.plan: dict[str, Any] = {}
+        # Familienstern: Sterne der Saison und insgesamt, wer als Nächstes ein Erlebnis
+        # aussucht, und wie die letzte abgeschlossene Woche ausging
+        self.family_stars = 0
+        self.family_stars_total = 0
+        self.family_turn: str | None = None
+        self.family_last: dict[str, Any] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_signature: tuple = ()
         self._reload_unsub: CALLBACK_TYPE | None = None
@@ -209,6 +229,11 @@ class HausmanagerManager:
         self.season = int(score.get("season") or 1)
         self.season_week = int(score.get("season_week") or 0)
         self.plan = dict(score.get("plan") or {})
+        family = data.get("family") or {}
+        self.family_stars = int(family.get("stars") or 0)
+        self.family_stars_total = int(family.get("stars_total") or 0)
+        self.family_turn = family.get("turn")
+        self.family_last = dict(family.get("last") or {})
         self._backfill_stats()
         self._entity_signature = self.entity_signature()
 
@@ -252,6 +277,13 @@ class HausmanagerManager:
                 "season": self.season,
                 "season_week": self.season_week,
                 "plan": self.plan,
+            },
+            # Eigener Abschnitt: ältere Versionen lesen ihn nicht und kommen trotzdem mit den Daten zurecht
+            "family": {
+                "stars": self.family_stars,
+                "stars_total": self.family_stars_total,
+                "turn": self.family_turn,
+                "last": self.family_last,
             },
         }
 
@@ -405,6 +437,7 @@ class HausmanagerManager:
                     "child": person.child,
                     "color": person.color,
                     "points": person.points,
+                    "show_points": person.show_points,
                     **{key: standing[key] for key in BOARD_STANDING},
                 }
             )
@@ -418,7 +451,7 @@ class HausmanagerManager:
                     "category": task.category,
                     "icon": task.icon,
                     "duration": task.duration,
-                    "points": task.points,
+                    "points": self.task_points(task),
                 }
                 for task in self.tasks.values()
                 # Folgeaufgaben kommen von selbst, dafür gibt es keine Kachel
@@ -439,6 +472,7 @@ class HausmanagerManager:
         return {
             "loaded": True,
             "auto_assign": self.auto_assign,
+            "family": self.family(),
             "today": today.isoformat(),
             "season": self.season,
             "season_week": min(self.season_week + 1, SEASON_WEEKS),
@@ -462,7 +496,7 @@ class HausmanagerManager:
             "category": task.category,
             "icon": task.icon,
             "duration": task.duration,
-            "points": task.points,
+            "points": self.task_points(task),
             "time_of_day": task.time_of_day,
             "due": occ.due,
             # Vorgezogenes ist erst ab seinem eigentlichen Tag überfällig, mit „Zeit dafür“ erst danach
@@ -491,7 +525,7 @@ class HausmanagerManager:
             "category": task.category,
             "icon": task.icon,
             "duration": task.duration,
-            "points": task.points,
+            "points": self.task_points(task),
             "ready_at": occ.ready_at,
             "after": self.tasks[before.task_id].name if before and before.task_id in self.tasks else None,
             "candidates": self._candidates(task),
@@ -504,7 +538,7 @@ class HausmanagerManager:
             "category": task.category,
             "icon": task.icon,
             "duration": task.duration,
-            "points": task.points,
+            "points": self.task_points(task),
             "time_of_day": task.time_of_day,
             # Feste Zuständigkeit; was die Automatik verteilt, steht erst am Tag selbst fest
             "assignee": occ.assignee if occ else self._initial_assignee(task),
@@ -598,6 +632,9 @@ class HausmanagerManager:
 
     def _upsert_person(self, data: dict[str, Any]) -> tuple[Person, bool]:
         data = {k: v for k, v in data.items() if k in PERSON_FIELDS}
+        if "birthday" in data:
+            birthday = data["birthday"]
+            data["birthday"] = birthday.isoformat() if isinstance(birthday, date) else (birthday or None)
         person_id = data.pop("id", None) or (slugify(data["name"]) if data.get("name") else None)
         if not person_id:
             raise HausmanagerError("Name oder ID der Person fehlt")
@@ -649,6 +686,8 @@ class HausmanagerManager:
                 raise HausmanagerError(str(err)) from err
         if "day_calendar" in data:
             data["day_calendar"] = data["day_calendar"] or None
+        if "thanks" in data:
+            data["thanks"] = (data["thanks"] or "").strip() or None
         if "eligible" in data:
             data["eligible"] = list(dict.fromkeys(data["eligible"] or []))
         if "start" in data:
@@ -761,7 +800,7 @@ class HausmanagerManager:
         tasks = [
             {
                 **{key: getattr(task, key) for key in TASK_FIELDS},
-                "points": task.points,
+                "points": self.task_points(task),
                 "last_done": task.last_done,
                 "after": sorted(after.get(task.id, [])),
                 "open": counts.get((task.id, OPEN), 0),
@@ -823,6 +862,7 @@ class HausmanagerManager:
                     "person_entity": person.person_entity,
                     "picture": state.attributes.get("entity_picture") if state else None,
                     "points": person.points,
+                    "show_points": person.show_points,
                     **standing,
                     "history": [
                         {key: week.get(key) for key in ("week", "points", "goal", "full", "reached", "stars")}
@@ -831,6 +871,7 @@ class HausmanagerManager:
                     "streak": streak(person.history),
                     "done": stats["done"],
                     "on_time": stats["on_time"],
+                    "helped": stats["helped"],
                     "done_total": stats["done_total"],
                     "top": [
                         {"task_id": tid, "name": self.tasks[tid].name, "icon": self.tasks[tid].icon, "count": n}
@@ -850,8 +891,14 @@ class HausmanagerManager:
             "persons": persons,
         }
 
-    async def async_update_profile(self, person_id: str, name: str | None = None, color: str | None = None) -> Person:
-        """Was jede Person im Profil selbst ändern darf: Anzeigename und Farbe."""
+    async def async_update_profile(
+        self,
+        person_id: str,
+        name: str | None = None,
+        color: str | None = None,
+        show_points: bool | None = None,
+    ) -> Person:
+        """Was jede Person im Profil selbst ändern darf: Anzeigename, Farbe, ob sie Punkte sehen will."""
         self._check_person(person_id)
         data: dict[str, Any] = {"id": person_id}
         if name is not None:
@@ -861,6 +908,8 @@ class HausmanagerManager:
             data["name"] = name
         if color is not None:
             data["color"] = color
+        if show_points is not None:
+            data["show_points"] = bool(show_points)
         person, _ = self._upsert_person(data)
         await self._commit()
         return person
@@ -1152,12 +1201,14 @@ class HausmanagerManager:
         person_id = person_id or occ.assignee
         self._check_person(person_id)
         own = person_id is not None and occ.assignee == person_id
+        # Für jemand anderen übernommen (nicht von der Familienliste)
+        helped_for = occ.assignee if person_id and occ.assignee not in (None, person_id) else None
         before = self.score(person_id) if person_id else None
 
         occ.status = DONE
         occ.done_by = person_id
         occ.done_at = self.now_iso()
-        occ.points = task.points if person_id else 0
+        occ.points = self.task_points(task) if person_id else 0
         occ.prev_last_done = task.last_done
         task.last_done = self.today().isoformat()
         if occ.assignee is None and person_id:
@@ -1167,7 +1218,7 @@ class HausmanagerManager:
         if person_id:
             occ.on_time = self._on_time(occ)
             person = self.persons[person_id]
-            person.stats = count_done(person.stats, task.id, occ.on_time)
+            person.stats = count_done(person.stats, task.id, occ.on_time, helped=helped_for is not None)
 
         event: dict[str, Any] = {
             "occurrence_id": occ.id,
@@ -1176,6 +1227,8 @@ class HausmanagerManager:
             "person": person_id,
             "points": occ.points,
             "from_family": occ.from_family,
+            "helped_for": helped_for,
+            "thanks": task.thanks,
             "fireworks": False,
             "gems": [],
         }
@@ -1244,7 +1297,8 @@ class HausmanagerManager:
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
             person.points = max(0, person.points - occ.points)
-            person.stats = count_done(person.stats, occ.task_id, bool(occ.on_time), -1)
+            helped = occ.assignee not in (None, occ.done_by) and not occ.from_family
+            person.stats = count_done(person.stats, occ.task_id, bool(occ.on_time), -1, helped=helped)
         occ.on_time = None
         if occ.from_family:
             occ.assignee = None
@@ -1341,7 +1395,7 @@ class HausmanagerManager:
             return 0
         days = (last - first).days + 1
         tasks = [task for task in self.tasks.values() if self._owner(task) == owner]
-        planned = planned_points(tasks, first, last, self.due_on)
+        planned = planned_points(tasks, first, last, self.due_on, self.task_points)
         return planned + round_half_up(self._on_demand_rate(first, owner) * days)
 
     def _on_demand_rate(self, before: date, owner: str | None = None) -> float:
@@ -1355,7 +1409,7 @@ class HausmanagerManager:
             return 0.0
         first, last = start.isoformat(), (before - timedelta(days=1)).isoformat()
         points = sum(
-            self.tasks[o.task_id].points
+            self.task_points(self.tasks[o.task_id])
             for o in self.occurrences.values()
             if o.task_id in self.tasks
             and self.tasks[o.task_id].rhythm == ON_DEMAND
@@ -1373,15 +1427,19 @@ class HausmanagerManager:
         """
         day = day or self.today()
         monday = monday_of(day)
-        if self.plan.get("week") == monday.isoformat() and self.plan.get("total"):
+        planned = self.plan.get("week") == monday.isoformat() and bool(self.plan.get("total"))
+        if planned and self.plan.get("rules", 1) == PLAN_RULES:
             return
         first, last = self._plan_window(monday)
-        first = max(first, day)
+        # Ein Plan nach älteren Regeln wird für die ganze Woche neu gerechnet, ein leerer erst ab heute
+        if not planned:
+            first = max(first, day)
         total = self._week_total(monday, first)
         shares = await self._async_plan_shares(first, last) if first <= last else {}
         shares_sum = sum(shares.values())
         self.plan = {
             "week": monday.isoformat(),
+            "rules": PLAN_RULES,
             "total": total,
             # Nur der Anteil an der gemeinsamen Arbeit; eigene Pflichten rechnet _week_plan laufend dazu
             "targets": {pid: list(astuple(targets_for(total, share, shares_sum))) for pid, share in shares.items()},
@@ -1408,29 +1466,30 @@ class HausmanagerManager:
             for day in days:
                 day_start = datetime.combine(day, time(), tz)
                 day_end = day_start + timedelta(days=1)
-                share = float(person.share)
+                share = self.share_of(person, day)
                 if any(ev_start < day_end and ev_end > day_start for ev_start, ev_end in special):
                     share = share * person.load_share / 100
                 daily.append(share)
-            shares[person.id] = sum(daily) / len(daily) if daily else float(person.share)
+            shares[person.id] = sum(daily) / len(daily) if daily else self.share_of(person, first)
         return shares
 
     def _week_plan(self, monday: date) -> tuple[int, dict[str, Targets]]:
         """Wochenarbeit und Ziele aller Personen, aus dem festgelegten Plan oder neu gerechnet."""
         stored: dict[str, Any] = {}
-        if self.plan.get("week") == monday.isoformat():
+        if self.plan.get("week") == monday.isoformat() and self.plan.get("rules", 1) == PLAN_RULES:
             total = int(self.plan.get("total") or 0)
             stored = self.plan.get("targets") or {}
         else:
             total = self._week_total(monday)
-        shares_sum = sum(float(p.share) for p in self.persons.values())
+        shares = {p.id: self.share_of(p, monday) for p in self.persons.values()}
+        shares_sum = sum(shares.values())
         targets = {}
         for person in self.persons.values():
             own = self._own_week(monday, person.id)
             if person.id in stored:
                 targets[person.id] = targets_from_full(Targets(*stored[person.id]).full + own)
             else:
-                targets[person.id] = targets_for(total, float(person.share), shares_sum, own)
+                targets[person.id] = targets_for(total, shares[person.id], shares_sum, own)
         return total, targets
 
     def _own_week(self, monday: date, owner: str) -> int:
@@ -1446,7 +1505,7 @@ class HausmanagerManager:
         today = self.today()
         lo, hi = first.isoformat(), min(last, today).isoformat()
         total = sum(
-            tasks[occ.task_id].points
+            self.task_points(tasks[occ.task_id])
             for occ in self.occurrences.values()
             if occ.task_id in tasks and occ.status not in (SKIPPED, WAITING) and lo <= occ.due <= hi
         )
@@ -1459,11 +1518,13 @@ class HausmanagerManager:
         if first <= today <= last:
             # Heute noch nicht angelegt (vor Mitternacht oder gerade neu): nach Plan
             total += sum(
-                task.points for task in tasks.values() if task.last_generated != today.isoformat() and due(task, today)
+                self.task_points(task)
+                for task in tasks.values()
+                if task.last_generated != today.isoformat() and due(task, today)
             )
         since = max(first, today + timedelta(days=1))
         if since <= last:
-            total += planned_points(tasks.values(), since, last, due)
+            total += planned_points(tasks.values(), since, last, due, self.task_points)
             total += round_half_up(self._on_demand_rate(since, owner) * ((last - since).days + 1))
         return total
 
@@ -1494,6 +1555,8 @@ class HausmanagerManager:
             "week_full": score.full,
             "week_reached": score.reached,
             "week_stars": score.stars,
+            # Fortschritt zum Wochenziel in Prozent, für die Ringe auf der Karte (kann über 100 gehen)
+            "week_percent": round_half_up(score.points * 100 / score.goal) if score.goal > 0 else 0,
             "bonus_pot": score.pot,
             "bonus_cap": score.cap,
             "bonus_capped": score.capped,
@@ -1519,6 +1582,7 @@ class HausmanagerManager:
         total, targets = self._week_plan(monday)
         if total <= 0:
             return  # eine Woche ohne Arbeit, z. B. im Urlaub, zählt nicht
+        family_points = family_goal = 0
         for person in self.persons.values():
             person_targets = targets.get(person.id, NO_TARGETS)
             if person_targets.goal <= 0:
@@ -1528,16 +1592,120 @@ class HausmanagerManager:
             person.season_stars += score.stars
             person.pot = score.pot
             person.history = [*person.history, week_record(monday, self.season, score)][-HISTORY_WEEKS:]
+            family_points += score.points
+            family_goal += score.goal
+        if self.persons:
+            # Alle zusammen haben die Wochenarbeit geschafft: ein Stern für die Familie, ein Kind sucht aus
+            reached = family_goal > 0 and family_points >= family_goal
+            chooser = self._family_chooser() if reached else None
+            if reached:
+                self.family_stars += 1
+                self.family_stars_total += 1
+                self.family_turn = self._family_next(chooser)
+            self.family_last = {
+                "week": monday.isoformat(),
+                "points": family_points,
+                "goal": family_goal,
+                "reached": reached,
+                "chooser": chooser,
+            }
         self.season_week += 1
         if self.season_week >= SEASON_WEEKS:
-            # Saison vorbei: Edelsteine in die Schatzkiste, die Reihe beginnt neu
-            for person in self.persons.values():
-                person.treasure = [*person.treasure, gems_for(person.season_stars)]
-                person.season_stars = 0
-                person.pot = 0
-                person.stats = new_stats(person.stats.get("done_total", 0))
-            self.season += 1
-            self.season_week = 0
+            self._end_season()
+
+    def _end_season(self) -> None:
+        """Saison vorbei: Edelsteine in die Schatzkiste, die Reihe beginnt neu. Level und Sterne insgesamt bleiben."""
+        for person in self.persons.values():
+            person.treasure = [*person.treasure, gems_for(person.season_stars)]
+            person.season_stars = 0
+            person.pot = 0
+            person.stats = new_stats(person.stats.get("done_total", 0))
+        self.family_stars = 0
+        self.season += 1
+        self.season_week = 0
+
+    async def async_new_season(self) -> None:
+        """Die laufende Saison jetzt beenden, z. B. für einen Neustart mit neuen Regeln.
+
+        Die laufende Woche gehört schon zur neuen Saison.
+        """
+        self._end_season()
+        await self._commit()
+
+    # ------------------------------------------------- Anteil und Familienstern
+
+    @property
+    def age_shares(self) -> tuple[tuple[int, int], ...]:
+        try:
+            return parse_age_shares(self.entry.options[CONF_AGE_SHARES])
+        except (KeyError, ValueError):
+            return AGE_SHARES
+
+    @property
+    def experiences(self) -> list[str]:
+        """Erlebnisse, aus denen beim Familienstern ausgesucht wird (frei, nur in Home Assistant)."""
+        return [str(e).strip() for e in self.entry.options.get(CONF_EXPERIENCES) or [] if str(e).strip()]
+
+    @staticmethod
+    def task_points(task: Task) -> int:
+        """Punkte einer Aufgabe nach ihrem Gewicht."""
+        return weighted_points(task)
+
+    def share_of(self, person: Person, day: date) -> float:
+        """Anteil an der gemeinsamen Arbeit. Bei Kindern mit Geburtstag nach der Alterstabelle."""
+        if person.child and person.birthday:
+            try:
+                birthday = date.fromisoformat(person.birthday)
+            except ValueError:
+                return float(person.share)
+            share = share_for_age(age_on(birthday, day), self.age_shares) + person.share_offset
+            return float(min(100, max(0, share)))
+        return float(person.share)
+
+    def _family_order(self) -> list[str]:
+        """Wer reihum ein Erlebnis aussucht: die Kinder, ohne Kinder alle."""
+        children = [p.id for p in self.persons.values() if p.child]
+        return children or list(self.persons)
+
+    def _family_chooser(self) -> str | None:
+        order = self._family_order()
+        if not order:
+            return None
+        return self.family_turn if self.family_turn in order else order[0]
+
+    def _family_next(self, chooser: str | None) -> str | None:
+        order = self._family_order()
+        if not order:
+            return None
+        if chooser not in order:
+            return order[0]
+        return order[(order.index(chooser) + 1) % len(order)]
+
+    def family(self) -> dict[str, Any] | None:
+        """Familienstern für die Karte: Fortschritt der Woche, Sterne, wer als Nächstes aussucht."""
+        if not self.persons:
+            return None
+        monday = monday_of(self.today())
+        _, targets = self._week_plan(monday)
+        ids = [pid for pid, t in targets.items() if t.goal > 0 and pid in self.persons]
+        goal = sum(targets[pid].goal for pid in ids)
+        points = sum(self.week_points(pid, monday) for pid in ids)
+        chooser = self._family_chooser()
+        last = dict(self.family_last)
+        if last.get("chooser") in self.persons:
+            last["chooser_name"] = self.persons[last["chooser"]].name
+        return {
+            "points": points,
+            "goal": goal,
+            "percent": round_half_up(points * 100 / goal) if goal > 0 else 0,
+            "reached": goal > 0 and points >= goal,
+            "stars": self.family_stars,
+            "stars_total": self.family_stars_total,
+            "chooser": chooser,
+            "chooser_name": self.persons[chooser].name if chooser in self.persons else None,
+            "last": last,
+            "experiences": self.experiences,
+        }
 
     # --------------------------------------------------------------- Zuteilung
 
@@ -1633,7 +1801,7 @@ class HausmanagerManager:
                 for ev_start, ev_end, all_day, _ in _spans(events.get(calendar_id, []), tz)
                 if not all_day
             ]
-            share = float(person.share)
+            share = self.share_of(person, day)
             if person.load_calendar and person.load_keywords:
                 for ev_start, ev_end, _, summary in _spans(events.get(person.load_calendar, []), tz):
                     if ev_start < day_end and ev_end > day_start and matches_keyword(summary, person.load_keywords):

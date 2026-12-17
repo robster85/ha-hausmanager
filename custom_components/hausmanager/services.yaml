@@ -160,6 +160,19 @@ set_person:
       example: '{"beispiel_aufgabe": "like"}'
       selector:
         object:
+    birthday:
+      selector:
+        date:
+    share_offset:
+      selector:
+        number:
+          min: -50
+          max: 50
+          step: 5
+          mode: box
+    show_points:
+      selector:
+        boolean:
 remove_person:
   fields:
     person_id:
@@ -231,6 +244,14 @@ set_task:
     own_duty:
       selector:
         boolean:
+    point_weight:
+      selector:
+        select:
+          translation_key: point_weight
+          options: [full, half, none]
+    thanks:
+      selector:
+        text:
     area:
       selector:
         area:
@@ -272,3 +293,4 @@ import_data:
       selector:
         object:
 export_data:
+new_season:

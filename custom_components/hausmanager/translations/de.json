@@ -26,12 +26,16 @@
       },
       "settings": {
         "title": "Einstellungen",
-        "description": "",
+        "description": "{error}",
         "data": {
-          "auto_assign": "Automatisch zuteilen"
+          "auto_assign": "Automatisch zuteilen",
+          "age_shares": "Anteil nach Alter",
+          "experiences": "Gemeinsame Erlebnisse"
         },
         "data_description": {
-          "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt."
+          "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt.",
+          "age_shares": "Für Kinder mit Geburtstag: ab Alter:Anteil, z. B. 6:20, 8:25. Jüngere bekommen die erste Stufe.",
+          "experiences": "Ist der Familienstern geschafft, suchen die Kinder reihum eines davon aus."
         }
       },
       "person_add": {
@@ -47,7 +51,10 @@
           "buffer": "Puffer um Termine",
           "load_calendar": "Kalender für besondere Tage",
           "load_keywords": "Stichworte",
-          "load_share": "Anteil an besonderen Tagen"
+          "load_share": "Anteil an besonderen Tagen",
+          "birthday": "Geburtstag",
+          "share_offset": "Zu- oder Abschlag auf den Anteil",
+          "show_points": "Punkte anzeigen"
         },
         "data_description": {
           "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
@@ -58,7 +65,10 @@
           "buffer": "Minuten vor und nach jedem Termin, z. B. für Wege.",
           "load_calendar": "Optional. An Tagen mit einem Termin, dessen Titel eines der Stichworte enthält, gilt der Anteil an besonderen Tagen.",
           "load_keywords": "Groß- und Kleinschreibung egal.",
-          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
+          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel.",
+          "birthday": "Nur bei Kindern: Der Anteil folgt dann der Alterstabelle unter „Einstellungen“ und steigt am Geburtstag. Bleibt in Home Assistant.",
+          "share_offset": "Kinder mit Geburtstag: wird zum Anteil aus der Alterstabelle gerechnet, z. B. -5 bei langen Wegen.",
+          "show_points": "Aus: Punkte, Sterne und Ringe sind für diese Person ausgeblendet, die Aufgaben bleiben."
         }
       },
       "person_edit": {
@@ -81,7 +91,10 @@
           "buffer": "Puffer um Termine",
           "load_calendar": "Kalender für besondere Tage",
           "load_keywords": "Stichworte",
-          "load_share": "Anteil an besonderen Tagen"
+          "load_share": "Anteil an besonderen Tagen",
+          "birthday": "Geburtstag",
+          "share_offset": "Zu- oder Abschlag auf den Anteil",
+          "show_points": "Punkte anzeigen"
         },
         "data_description": {
           "child": "Kinder können später eigene Kontingente und Belohnungen bekommen.",
@@ -92,7 +105,10 @@
           "buffer": "Minuten vor und nach jedem Termin, z. B. für Wege.",
           "load_calendar": "Optional. An Tagen mit einem Termin, dessen Titel eines der Stichworte enthält, gilt der Anteil an besonderen Tagen.",
           "load_keywords": "Groß- und Kleinschreibung egal.",
-          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel."
+          "load_share": "In Prozent des normalen Anteils, z. B. 50 % heißt: halb so viel.",
+          "birthday": "Nur bei Kindern: Der Anteil folgt dann der Alterstabelle unter „Einstellungen“ und steigt am Geburtstag. Bleibt in Home Assistant.",
+          "share_offset": "Kinder mit Geburtstag: wird zum Anteil aus der Alterstabelle gerechnet, z. B. -5 bei langen Wegen.",
+          "show_points": "Aus: Punkte, Sterne und Ringe sind für diese Person ausgeblendet, die Aufgaben bleiben."
         }
       },
       "person_remove": {
@@ -125,7 +141,9 @@
           "start": "Erstmals fällig ab",
           "then": "Danach",
           "then_wait": "Wartezeit davor",
-          "active": "Aktiv"
+          "active": "Aktiv",
+          "point_weight": "Punkte",
+          "thanks": "Danke-Satz"
         },
         "data_description": {
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
@@ -142,7 +160,9 @@
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
           "then": "Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist, jedes Mal neu. Meist „Bei Bedarf“.",
-          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte)."
+          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte).",
+          "point_weight": "Voll, halb (zählt die halbe Dauer) oder keine: nur abhaken, gehört nicht zum Wochenziel.",
+          "thanks": "Erscheint beim Abhaken, z. B. was jetzt besser ist. Optional."
         }
       },
       "task_edit": {
@@ -175,7 +195,9 @@
           "start": "Erstmals fällig ab",
           "then": "Danach",
           "then_wait": "Wartezeit davor",
-          "active": "Aktiv"
+          "active": "Aktiv",
+          "point_weight": "Punkte",
+          "thanks": "Danke-Satz"
         },
         "data_description": {
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
@@ -192,7 +214,9 @@
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
           "then": "Folgeaufgaben: werden fällig, wenn diese Aufgabe erledigt ist, jedes Mal neu. Meist „Bei Bedarf“.",
-          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte)."
+          "then_wait": "Minuten, bis die Folgeaufgaben fällig werden. 0: sofort. Leer: sie warten, bis etwas sie freigibt (Knopf, Aktion „Freigeben“ oder die Karte).",
+          "point_weight": "Voll, halb (zählt die halbe Dauer) oder keine: nur abhaken, gehört nicht zum Wochenziel.",
+          "thanks": "Erscheint beim Abhaken, z. B. was jetzt besser ist. Optional."
         }
       },
       "task_remove": {
@@ -256,6 +280,13 @@
         "like": "Mag ich",
         "neutral": "Egal",
         "dislike": "Lieber nicht"
+      }
+    },
+    "point_weight": {
+      "options": {
+        "full": "Voll",
+        "half": "Halb",
+        "none": "Keine"
       }
     }
   },
@@ -449,6 +480,18 @@
         "prefs": {
           "name": "Vorlieben",
           "description": "Aufgaben-ID zu like, neutral oder dislike. Ersetzt alle Vorlieben der Person."
+        },
+        "birthday": {
+          "name": "Geburtstag",
+          "description": "Nur bei Kindern: Der Anteil folgt dann der Alterstabelle unter „Einstellungen“ und steigt am Geburtstag. Bleibt in Home Assistant."
+        },
+        "share_offset": {
+          "name": "Zu- oder Abschlag auf den Anteil",
+          "description": "Kinder mit Geburtstag: wird zum Anteil aus der Alterstabelle gerechnet, z. B. -5 bei langen Wegen."
+        },
+        "show_points": {
+          "name": "Punkte anzeigen",
+          "description": "Aus: Punkte, Sterne und Ringe sind für diese Person ausgeblendet, die Aufgaben bleiben."
         }
       }
     },
@@ -549,6 +592,14 @@
         "active": {
           "name": "Aktiv",
           "description": "Inaktive Aufgaben werden nie fällig."
+        },
+        "point_weight": {
+          "name": "Punkte",
+          "description": "Voll, halb (zählt die halbe Dauer) oder keine: nur abhaken, gehört nicht zum Wochenziel."
+        },
+        "thanks": {
+          "name": "Danke-Satz",
+          "description": "Erscheint beim Abhaken, z. B. was jetzt besser ist. Optional."
         }
       }
     },
@@ -583,6 +634,10 @@
     "export_data": {
       "name": "Exportieren",
       "description": "Gibt alle Personen, Aufgaben, Termine und den Wochenstand zurück."
+    },
+    "new_season": {
+      "name": "Neue Saison beginnen",
+      "description": "Beendet die laufende Saison sofort: Edelsteine kommen in die Schatzkiste, die Saison beginnt wieder beim Rubin. Level und Sterne insgesamt bleiben."
     }
   }
 }

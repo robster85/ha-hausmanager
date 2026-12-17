@@ -413,11 +413,60 @@ def test_profile_counters():
     stats = m.count_done({}, "a", True)
     stats = m.count_done(stats, "a", False)
     stats = m.count_done(stats, "b", True)
-    assert stats == {"done": 3, "on_time": 2, "tasks": {"a": 2, "b": 1}, "done_total": 3}
+    assert stats == {"done": 3, "on_time": 2, "helped": 0, "tasks": {"a": 2, "b": 1}, "done_total": 3}
     stats = m.count_done(stats, "b", True, -1)
-    assert stats == {"done": 2, "on_time": 1, "tasks": {"a": 2}, "done_total": 2}
+    assert stats == {"done": 2, "on_time": 1, "helped": 0, "tasks": {"a": 2}, "done_total": 2}
     # Nie unter null, auch wenn ein Zurücknehmen aus der letzten Saison kommt
-    assert m.count_done(m.new_stats(5), "c", True, -1) == {"done": 0, "on_time": 0, "tasks": {}, "done_total": 4}
+    assert m.count_done(m.new_stats(5), "c", True, -1) == {
+        "done": 0,
+        "on_time": 0,
+        "helped": 0,
+        "tasks": {},
+        "done_total": 4,
+    }
+    # Für jemand anderen übernommen; Zähler aus älteren Versionen ohne „helped“ gehen auch
+    helped = m.count_done({"done": 1, "on_time": 1, "tasks": {"a": 1}, "done_total": 1}, "a", True, helped=True)
+    assert (helped["done"], helped["helped"]) == (2, 1)
+    assert m.count_done(helped, "a", True, -1, helped=True)["helped"] == 0
+
+
+def test_points_by_weight():
+    task = m.Task(id="t", name="Beispiel", rhythm="daily", duration=20)
+    assert m.weighted_points(task) == 4
+    assert m.weighted_points(m.Task(id="t", name="B", rhythm="daily", duration=20, point_weight="half")) == 2
+    assert m.weighted_points(m.Task(id="t", name="B", rhythm="daily", duration=25, point_weight="half")) == 3
+    assert m.weighted_points(m.Task(id="t", name="B", rhythm="daily", duration=5, point_weight="half")) == 1
+    assert m.weighted_points(m.Task(id="t", name="B", rhythm="daily", duration=20, point_weight="none")) == 0
+    with pytest.raises(ValueError, match="Gewicht"):
+        m.check_task(m.Task(id="t", name="B", rhythm="daily", duration=5, point_weight="doppelt"))
+    with pytest.raises(ValueError, match="Danke-Satz"):
+        m.check_task(m.Task(id="t", name="B", rhythm="daily", duration=5, thanks="x" * 121))
+
+
+def test_share_by_age():
+    birthday = date(2018, 3, 10)
+    assert m.age_on(birthday, date(2026, 3, 9)) == 7
+    assert m.age_on(birthday, date(2026, 3, 10)) == 8
+    assert m.age_on(date(2016, 2, 29), date(2026, 2, 28)) == 9
+    assert m.age_on(date(2016, 2, 29), date(2026, 3, 1)) == 10
+    assert [m.share_for_age(age) for age in (4, 6, 7, 8, 11, 12, 15, 16, 40)] == [20, 20, 20, 25, 30, 40, 50, 60, 60]
+    table = m.parse_age_shares("8:25; 6:20\n 10:30,")
+    assert table == ((6, 20), (8, 25), (10, 30))
+    assert m.format_age_shares(table) == "6:20, 8:25, 10:30"
+    assert m.share_for_age(9, table) == 25
+    for bad, match in (("", "mindestens"), ("6-20", "Stufe"), ("6:120", "Anteil"), ("6:20, 6:25", "einmal")):
+        with pytest.raises(ValueError, match=match):
+            m.parse_age_shares(bad)
+
+
+def test_person_checks_for_birthday_offset_and_points():
+    m.check_person(m.Person(id="p", name="Jo", child=True, birthday="2018-03-10", share_offset=-5))
+    with pytest.raises(ValueError, match="Geburtstag"):
+        m.check_person(m.Person(id="p", name="Jo", birthday="10.03.2018"))
+    with pytest.raises(ValueError, match="Abschlag"):
+        m.check_person(m.Person(id="p", name="Jo", share_offset=60))
+    with pytest.raises(ValueError, match="Punkte anzeigen"):
+        m.check_person(m.Person(id="p", name="Jo", show_points="ja"))
 
 
 def test_week_record_and_streak():

@@ -8,7 +8,10 @@ from homeassistant.helpers import config_validation as cv
 from .models import (
     MAX_BUFFER,
     MAX_DEADLINE_DAYS,
+    MAX_SHARE_OFFSET,
+    MAX_THANKS,
     MAX_THEN_WAIT,
+    POINT_WEIGHTS,
     PREFERENCES,
     RHYTHMS,
     TIMES_OF_DAY,
@@ -31,6 +34,9 @@ PERSON_FIELDS = {
     vol.Optional("load_keywords"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("load_share"): vol.All(vol.Coerce(int), vol.Range(min=0, max=100)),
     vol.Optional("prefs"): {cv.string: vol.In(PREFERENCES)},
+    vol.Optional("birthday"): vol.Any(None, cv.date),
+    vol.Optional("share_offset"): vol.All(vol.Coerce(int), vol.Range(min=-MAX_SHARE_OFFSET, max=MAX_SHARE_OFFSET)),
+    vol.Optional("show_points"): cv.boolean,
 }
 
 TASK_FIELDS = {
@@ -55,5 +61,7 @@ TASK_FIELDS = {
     vol.Optional("deadline_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_DEADLINE_DAYS)),
     vol.Optional("day_calendar"): vol.Any(None, "", cv.entity_domain("calendar")),
     vol.Optional("own_duty"): cv.boolean,
+    vol.Optional("point_weight"): vol.In(list(POINT_WEIGHTS)),
+    vol.Optional("thanks"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_THANKS))),
     vol.Optional("active"): cv.boolean,
 }

@@ -43,6 +43,8 @@ CATALOG_TASK_KEYS = {
     "deadline_days",
     "day_calendar",
     "own_duty",
+    "point_weight",
+    "thanks",
     "area",
     "trigger_hint",
     "icon",

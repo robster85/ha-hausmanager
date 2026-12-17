@@ -33,6 +33,9 @@ FAMILY_LIST_NAME = "Familie"
 
 # Einstellung unter „Konfigurieren“: neue Termine automatisch zuteilen
 CONF_AUTO_ASSIGN = "auto_assign"
+# Alterstabelle für den Anteil von Kindern (Text wie „6:20, 8:25“) und Erlebnisse für den Familienstern
+CONF_AGE_SHARES = "age_shares"
+CONF_EXPERIENCES = "experiences"
 
 SERVICE_COMPLETE = "complete"
 SERVICE_UNDO = "undo"
@@ -51,6 +54,7 @@ SERVICE_REMOVE_TASK = "remove_task"
 SERVICE_IMPORT_DATA = "import_data"
 SERVICE_EXPORT_DATA = "export_data"
 SERVICE_AUTO_ASSIGN = "auto_assign"
+SERVICE_NEW_SEASON = "new_season"
 
 ATTR_OCCURRENCE_ID = "occurrence_id"
 ATTR_TASK_ID = "task_id"

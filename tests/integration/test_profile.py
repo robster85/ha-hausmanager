@@ -40,6 +40,7 @@ PROFILE_KEYS = {
     "week_full",
     "week_reached",
     "week_stars",
+    "week_percent",
     "bonus_pot",
     "bonus_cap",
     "bonus_capped",
@@ -54,7 +55,9 @@ PROFILE_KEYS = {
     "streak",
     "done",
     "on_time",
+    "helped",
     "done_total",
+    "show_points",
     "top",
     "prefs_rated",
     "prefs_total",
@@ -242,7 +245,7 @@ async def test_everyone_can_change_name_and_color(
 
     result = await _ws(client, type="hausmanager/profile/update", person_id="kim", color="#2b8a3e")
     assert result["success"]
-    assert result["result"] == {"person_id": "kim", "name": "Kim", "color": "#2b8a3e"}
+    assert result["result"] == {"person_id": "kim", "name": "Kim", "color": "#2b8a3e", "show_points": True}
     assert manager.persons["kim"].color == "#2b8a3e"
 
     result = await _ws(client, type="hausmanager/profile/update", person_id="kim", name="  Kimi ")

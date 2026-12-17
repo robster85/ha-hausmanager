@@ -110,12 +110,15 @@
           "category": "Category",
           "rhythm": "Rhythm",
           "duration": "Duration",
-          "weekday": "Weekday",
+          "weekdays": "Weekdays",
           "week_parity": "Calendar week",
           "time_of_day": "Time of day",
           "eligible": "Who can do it",
           "default_assignee": "Fixed assignee",
           "max_postpone_days": "Max. postponement (days)",
+          "deadline_days": "Time for it (days)",
+          "day_calendar": "Only on days with an event in",
+          "own_duty": "Own duty",
           "area": "Area",
           "trigger_hint": "Trigger note",
           "icon": "Icon",
@@ -127,11 +130,14 @@
         "data_description": {
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
           "duration": "1 point per started 5 minutes.",
-          "weekday": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day.",
+          "weekdays": "Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them.",
           "week_parity": "Only for every 2 weeks.",
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
+          "deadline_days": "Days after the due day until it counts as late, e.g. 6 for until Sunday when due on Monday. 0: on the day itself.",
+          "day_calendar": "Optional. The task only comes on days with at least one event in this calendar, e.g. only on working days. If the calendar can't be read, every day counts.",
+          "own_duty": "Needs a fixed assignee. Doesn't count towards the shared housework: the points are added to that person's weekly goal instead.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
           "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
@@ -154,12 +160,15 @@
           "category": "Category",
           "rhythm": "Rhythm",
           "duration": "Duration",
-          "weekday": "Weekday",
+          "weekdays": "Weekdays",
           "week_parity": "Calendar week",
           "time_of_day": "Time of day",
           "eligible": "Who can do it",
           "default_assignee": "Fixed assignee",
           "max_postpone_days": "Max. postponement (days)",
+          "deadline_days": "Time for it (days)",
+          "day_calendar": "Only on days with an event in",
+          "own_duty": "Own duty",
           "area": "Area",
           "trigger_hint": "Trigger note",
           "icon": "Icon",
@@ -171,11 +180,14 @@
         "data_description": {
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
           "duration": "1 point per started 5 minutes.",
-          "weekday": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day.",
+          "weekdays": "Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them.",
           "week_parity": "Only for every 2 weeks.",
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
+          "deadline_days": "Days after the due day until it counts as late, e.g. 6 for until Sunday when due on Monday. 0: on the day itself.",
+          "day_calendar": "Optional. The task only comes on days with at least one event in this calendar, e.g. only on working days. If the calendar can't be read, every day counts.",
+          "own_duty": "Needs a fixed assignee. Doesn't count towards the shared housework: the points are added to that person's weekly goal instead.",
           "trigger_hint": "Free text, e.g. what triggers the task.",
           "icon": "Shown on the Hausmanager dashboard card.",
           "start": "Never due before this day. Monthly and longer without a last completion: due from this day.",
@@ -474,9 +486,9 @@
           "name": "Duration",
           "description": "1 point per started 5 minutes."
         },
-        "weekday": {
-          "name": "Weekday",
-          "description": "Weekly and every 2 weeks: due on this day (default Monday). Monthly and longer: only on this day."
+        "weekdays": {
+          "name": "Weekdays",
+          "description": "List of weekdays (mon … sun). Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them."
         },
         "week_parity": {
           "name": "Calendar week",
@@ -497,6 +509,18 @@
         "max_postpone_days": {
           "name": "Max. postponement (days)",
           "description": "0 means it cannot be postponed."
+        },
+        "deadline_days": {
+          "name": "Time for it (days)",
+          "description": "Days after the due day until it counts as late, e.g. 6 for until Sunday when due on Monday. 0: on the day itself."
+        },
+        "day_calendar": {
+          "name": "Only on days with an event in",
+          "description": "Calendar entity. Optional. The task only comes on days with at least one event in this calendar, e.g. only on working days. If the calendar can't be read, every day counts."
+        },
+        "own_duty": {
+          "name": "Own duty",
+          "description": "Needs a fixed assignee. Doesn't count towards the shared housework: the points are added to that person's weekly goal instead."
         },
         "area": {
           "name": "Area",

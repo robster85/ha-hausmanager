@@ -68,7 +68,7 @@ from .models import (
     round_half_up,
     score_week,
     targets_for,
-    weekday_index,
+    weekday_list,
     window_for,
 )
 
@@ -94,7 +94,7 @@ TASK_FIELDS = {
     "rhythm",
     "duration",
     "category",
-    "weekday",
+    "weekdays",
     "week_parity",
     "time_of_day",
     "eligible",
@@ -106,8 +106,14 @@ TASK_FIELDS = {
     "start",
     "then",
     "then_wait",
+    "deadline_days",
+    "day_calendar",
+    "own_duty",
     "active",
 }
+
+# So viele Tage voraus liest die Integration die Kalender für „nur an Tagen mit Termin“
+DAY_CALENDAR_AHEAD = 14
 
 
 # Felder eines Termins, die das Vorziehen ändert und Rückgängig wiederherstellt
@@ -175,6 +181,10 @@ class HausmanagerManager:
         self._wake_unsub: CALLBACK_TYPE | None = None  # nächste Folgeaufgabe, deren Wartezeit abläuft
         # Zuteilungen nacheinander, weil dazwischen Kalender gelesen werden
         self._assign_lock = asyncio.Lock()
+        # Für „nur an Tagen mit Termin“: Tage mit Termin je Kalender, gelesene Kalender und Zeitraum
+        self._calendar_days: dict[str, set[str]] = {}
+        self._calendar_read: set[str] = set()
+        self._calendar_range: tuple[date, date] | None = None
 
     # ---------------------------------------------------------------- Speicher
 
@@ -292,6 +302,50 @@ class HausmanagerManager:
         """Zeitpunkt in der Zeitzone von Home Assistant, passend zu today()."""
         return dt_util.now().isoformat(timespec="seconds")
 
+    def due_on(self, task: Task, day: date) -> bool:
+        """Ob an `day` ein Termin entsteht: Rhythmus und, falls gewählt, ein Termin im Kalender an dem Tag.
+
+        Weiß die Integration nichts über den Tag (Kalender nicht lesbar oder zu weit voraus), gilt er.
+        """
+        if not is_due(task, day):
+            return False
+        if not task.day_calendar:
+            return True
+        days = self._calendar_days.get(task.day_calendar)
+        rng = self._calendar_range
+        if days is None or rng is None or not rng[0] <= day <= rng[1]:
+            return True
+        return day.isoformat() in days
+
+    def _calendars_stale(self, day: date) -> bool:
+        wanted = {t.day_calendar for t in self.tasks.values() if t.day_calendar}
+        rng = self._calendar_range
+        return bool(wanted - self._calendar_read) or (bool(wanted) and (rng is None or not rng[0] <= day <= rng[1]))
+
+    async def async_refresh_day_calendars(self, day: date | None = None) -> None:
+        """Die Tage mit Termin aus den Kalendern lesen, die Aufgaben für „nur an Tagen mit Termin“ nutzen."""
+        day = day or self.today()
+        wanted = {t.day_calendar for t in self.tasks.values() if t.day_calendar}
+        first, last = monday_of(day), day + timedelta(days=DAY_CALENDAR_AHEAD)
+        self._calendar_days, self._calendar_read, self._calendar_range = {}, set(wanted), (first, last)
+        if not wanted:
+            return
+        tz = dt_util.get_default_time_zone()
+        start = datetime.combine(first, time(), tz)
+        end = datetime.combine(last + timedelta(days=1), time(), tz)
+        events = await self._async_calendar_events(wanted, start, end)
+        for entity_id, items in events.items():
+            found: set[str] = set()
+            for ev_start, ev_end, _, _ in _spans(items, tz):
+                begin = ev_start.astimezone(tz).date()
+                # Das Ende gehört nicht mehr dazu, bei ganztägigen Terminen ist es der Folgetag
+                end_day = (ev_end - timedelta(microseconds=1)).astimezone(tz).date() if ev_end > ev_start else begin
+                current = max(begin, first)
+                while current <= min(end_day, last):
+                    found.add(current.isoformat())
+                    current += timedelta(days=1)
+            self._calendar_days[entity_id] = found
+
     def items_for(self, assignee: str | None) -> list[Occurrence]:
         """Offene Termine bis heute plus heute Erledigtes für eine Liste.
 
@@ -367,10 +421,13 @@ class HausmanagerManager:
             "upcoming": upcoming,
             "on_demand": on_demand,
             "waiting": waiting,
+            # Für die Punkte-Regeln: ob es eigene Pflichten gibt (welche, steht nicht drin)
+            "own_duties": any(task.own_duty and task.active for task in self.tasks.values()),
         }
 
     def _board_item(self, occ: Occurrence, today: date) -> dict[str, Any]:
         task = self.tasks[occ.task_id]
+        until = date.fromisoformat(max(occ.due, occ.pulled_from or occ.due)) + timedelta(days=task.deadline_days)
         return {
             "id": occ.id,
             "task_id": task.id,
@@ -381,8 +438,9 @@ class HausmanagerManager:
             "points": task.points,
             "time_of_day": task.time_of_day,
             "due": occ.due,
-            # Vorgezogenes und nicht Erledigtes ist erst ab seinem eigentlichen Tag überfällig
-            "late": max(0, (today - date.fromisoformat(max(occ.due, occ.pulled_from or occ.due))).days),
+            # Vorgezogenes ist erst ab seinem eigentlichen Tag überfällig, mit „Zeit dafür“ erst danach
+            "late": max(0, (today - until).days),
+            "until": until.isoformat() if task.deadline_days else None,
             "status": occ.status,
             "assignee": occ.assignee,
             "done_by": occ.done_by,
@@ -454,10 +512,10 @@ class HausmanagerManager:
                 if occ.due == iso:
                     result.append((task, occ))
                 continue
-            if task.id in pulled or not is_due(task, day):
+            if task.id in pulled or not self.due_on(task, day):
                 continue
             between = (today + timedelta(days=n) for n in range(1, (day - today).days))
-            if task.rhythm != DAILY and any(is_due(task, earlier) for earlier in between):
+            if task.rhythm != DAILY and any(self.due_on(task, earlier) for earlier in between):
                 continue
             result.append((task, None))
         return result
@@ -553,12 +611,17 @@ class HausmanagerManager:
     # --------------------------------------------------------------- Aufgaben
 
     def _upsert_task(self, data: dict[str, Any], check_then: bool = True) -> tuple[Task, bool]:
+        # Bis Version 0.8 gab es nur einen Wochentag: „weekday“ gilt weiter, wenn „weekdays“ fehlt
+        if "weekday" in data and "weekdays" not in data:
+            data = {**data, "weekdays": data["weekday"]}
         data = {k: v for k, v in data.items() if k in TASK_FIELDS}
-        if "weekday" in data:
+        if "weekdays" in data:
             try:
-                data["weekday"] = weekday_index(data["weekday"])
+                data["weekdays"] = weekday_list(data["weekdays"])
             except ValueError as err:
                 raise HausmanagerError(str(err)) from err
+        if "day_calendar" in data:
+            data["day_calendar"] = data["day_calendar"] or None
         if "eligible" in data:
             data["eligible"] = list(dict.fromkeys(data["eligible"] or []))
         if "start" in data:
@@ -605,6 +668,8 @@ class HausmanagerManager:
     async def async_set_task(self, data: dict[str, Any]) -> tuple[Task, bool]:
         """Aufgabe anlegen oder ändern. Gibt (Aufgabe, neu angelegt) zurück."""
         result = self._upsert_task(data)
+        if self._calendars_stale(self.today()):
+            await self.async_refresh_day_calendars()
         await self._commit()
         return result
 
@@ -648,6 +713,8 @@ class HausmanagerManager:
         except HausmanagerError:
             self.persons, self.tasks = snapshot
             raise
+        if self._calendars_stale(self.today()):
+            await self.async_refresh_day_calendars()
         await self._commit()
         return counts
 
@@ -655,6 +722,7 @@ class HausmanagerManager:
         """Für die Pflege-Ansicht der Karte: alle Aufgaben mit ihren Einstellungen.
 
         Personen nur mit Name und Farbe: nie Anteile, Kalender, Puffer, Stichworte oder Vorlieben.
+        Von den Kalendern, die Aufgaben für „nur an Tagen mit Termin“ nutzen, nur die Tage mit Termin.
         """
         after: dict[str, list[str]] = {}
         for task in self.tasks.values():
@@ -678,10 +746,23 @@ class HausmanagerManager:
             ({"id": area.id, "name": area.name} for area in ar.async_get(self.hass).async_list_areas()),
             key=lambda a: a["name"].casefold(),
         )
+        rng = self._calendar_range
+        used = sorted({t.day_calendar for t in self.tasks.values() if t.day_calendar})
+        calendars = [
+            {
+                "id": entity_id,
+                "name": state.name if (state := self.hass.states.get(entity_id)) else entity_id,
+                # Nur die Tage mit Termin, nie die Termine selbst
+                "days": sorted(self._calendar_days[entity_id]) if entity_id in self._calendar_days else None,
+            }
+            for entity_id in used
+        ]
         return {
             "loaded": True,
             "today": self.today().isoformat(),
             "tasks": tasks,
+            "calendars": calendars,
+            "calendar_range": [rng[0].isoformat(), rng[1].isoformat()] if rng else None,
             "persons": [
                 {"id": p.id, "name": p.name, "color": p.color, "child": p.child} for p in self.persons.values()
             ],
@@ -758,11 +839,12 @@ class HausmanagerManager:
         Wer heute schon abgehakt hat, bekommt nach einem Neustart keinen neuen.
         """
         day = day or self.today()
+        await self.async_refresh_day_calendars(day)
         self._close_weeks(day)
         created = 0
         pulled = {o.task_id for o in self.occurrences.values() if o.pulled_from == day.isoformat()}
         for task in self.tasks.values():
-            if not is_due(task, day) or task.last_generated == day.isoformat():
+            if not self.due_on(task, day) or task.last_generated == day.isoformat():
                 continue
             task.last_generated = day.isoformat()
             # Schon vorgezogen: der Termin für heute ist schon erledigt oder steht noch an
@@ -1140,18 +1222,28 @@ class HausmanagerManager:
         first = max(monday, date.fromisoformat(self.tracking_start)) if self.tracking_start else monday
         return first, monday + timedelta(days=6)
 
-    def _week_total(self, monday: date, since: date | None = None) -> int:
-        """Punkte der Wochenarbeit: fester Rhythmus nach Plan, „bei Bedarf“ nach Durchschnitt."""
+    @staticmethod
+    def _owner(task: Task) -> str | None:
+        """Wessen eigene Pflicht die Aufgabe ist; None: gemeinsame Hausarbeit."""
+        return task.default_assignee if task.own_duty else None
+
+    def _week_total(self, monday: date, since: date | None = None, owner: str | None = None) -> int:
+        """Punkte der Wochenarbeit: fester Rhythmus nach Plan, „bei Bedarf“ nach Durchschnitt.
+
+        Ohne `owner` die gemeinsame Hausarbeit, mit `owner` nur die eigenen Pflichten dieser Person.
+        """
         first, last = self._plan_window(monday)
         if since is not None:
             first = max(first, since)
         if first > last:
             return 0
         days = (last - first).days + 1
-        return planned_points(self.tasks.values(), first, last) + round_half_up(self._on_demand_rate(first) * days)
+        tasks = [task for task in self.tasks.values() if self._owner(task) == owner]
+        planned = planned_points(tasks, first, last, self.due_on)
+        return planned + round_half_up(self._on_demand_rate(first, owner) * days)
 
-    def _on_demand_rate(self, before: date) -> float:
-        """Punkte pro Tag aus aktiven Aufgaben „bei Bedarf“ in den Tagen vor `before`."""
+    def _on_demand_rate(self, before: date, owner: str | None = None) -> float:
+        """Punkte pro Tag aus aktiven Aufgaben „bei Bedarf“ in den Tagen vor `before` (gemeinsam oder von `owner`)."""
         dues = [o.due for o in self.occurrences.values()]
         if not dues:
             return 0.0
@@ -1166,6 +1258,7 @@ class HausmanagerManager:
             if o.task_id in self.tasks
             and self.tasks[o.task_id].rhythm == ON_DEMAND
             and self.tasks[o.task_id].active
+            and self._owner(self.tasks[o.task_id]) == owner
             and o.status not in (SKIPPED, WAITING)
             and first <= o.due <= last
         )
@@ -1188,7 +1281,10 @@ class HausmanagerManager:
         self.plan = {
             "week": monday.isoformat(),
             "total": total,
-            "targets": {pid: list(astuple(targets_for(total, share, shares_sum))) for pid, share in shares.items()},
+            "targets": {
+                pid: list(astuple(targets_for(total, share, shares_sum, self._week_total(monday, first, pid))))
+                for pid, share in shares.items()
+            },
         }
 
     async def _async_plan_shares(self, first: date, last: date) -> dict[str, float]:
@@ -1233,7 +1329,8 @@ class HausmanagerManager:
             if person.id in stored:
                 targets[person.id] = Targets(*stored[person.id])
             else:
-                targets[person.id] = targets_for(total, float(person.share), shares_sum)
+                own = self._week_total(monday, owner=person.id)
+                targets[person.id] = targets_for(total, float(person.share), shares_sum, own)
         return total, targets
 
     def score(self, person_id: str, monday: date | None = None) -> WeekScore:
@@ -1359,13 +1456,16 @@ class HausmanagerManager:
         return pick_assignee(candidates, loads, shares, task.duration, factors)
 
     def _week_loads(self, day: date) -> dict[str, float]:
-        """Minuten pro Person in der Woche von `day`: offen Zugeteiltes plus Erledigtes."""
+        """Minuten pro Person in der Woche von `day`: offen Zugeteiltes plus Erledigtes.
+
+        Eigene Pflichten zählen nicht: sie sind keine gemeinsame Hausarbeit.
+        """
         monday = day - timedelta(days=day.weekday())
         first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
         loads = dict.fromkeys(self.persons, 0.0)
         for occ in self.occurrences.values():
             task = self.tasks.get(occ.task_id)
-            if task is None:
+            if task is None or self._owner(task) is not None:
                 continue
             if occ.status == OPEN and occ.assignee in loads and occ.due <= last:
                 loads[occ.assignee] += task.duration

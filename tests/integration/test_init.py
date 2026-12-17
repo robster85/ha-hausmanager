@@ -81,7 +81,7 @@ async def test_import_creates_entities_and_plan(hass: HomeAssistant, freezer: Fr
     assert hass.states.get("todo.hausmanager_familie").state == "2"
     assert hass.states.get("todo.hausmanager_kim").state == "1"
     assert hass.states.get("sensor.hausmanager_kim_punkte").attributes["child"] is True
-    assert entry.runtime_data.tasks["beispiel_samstag"].weekday == 5
+    assert entry.runtime_data.tasks["beispiel_samstag"].weekdays == [5]
 
 
 async def test_complete_and_undo_via_todo(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

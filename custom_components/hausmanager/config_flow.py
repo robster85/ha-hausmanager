@@ -26,6 +26,7 @@ from .models import (
     DEFAULT_CATEGORY,
     DEFAULT_COLOR,
     MAX_BUFFER,
+    MAX_DEADLINE_DAYS,
     MAX_THEN_WAIT,
     RHYTHMS,
     TIMES_OF_DAY,
@@ -156,7 +157,7 @@ def _person_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
 def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schema:
     c = current
     persons = _person_options(manager)
-    weekday = WEEKDAYS[c.weekday] if c and c.weekday is not None else None
+    weekdays = [WEEKDAYS[d] for d in c.weekdays] if c else None
     return vol.Schema(
         {
             vol.Required("name", default=c.name if c else vol.UNDEFINED): sel.TextSelector(),
@@ -167,7 +168,14 @@ def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schem
                     min=1, max=1440, step=1, unit_of_measurement="min", mode=sel.NumberSelectorMode.BOX
                 )
             ),
-            vol.Optional("weekday", description=_suggest(weekday)): _select(WEEKDAYS, "weekday"),
+            vol.Optional("weekdays", description=_suggest(weekdays)): sel.SelectSelector(
+                sel.SelectSelectorConfig(
+                    options=list(WEEKDAYS),
+                    translation_key="weekday",
+                    multiple=True,
+                    mode=sel.SelectSelectorMode.LIST,
+                )
+            ),
             vol.Optional("week_parity", description=_suggest(c.week_parity if c else None)): _select(
                 WEEK_PARITIES, "week_parity"
             ),
@@ -183,6 +191,13 @@ def _task_schema(manager: HausmanagerManager, current: Task | None) -> vol.Schem
             vol.Required("max_postpone_days", default=c.max_postpone_days if c else 3): sel.NumberSelector(
                 sel.NumberSelectorConfig(min=0, max=365, step=1, mode=sel.NumberSelectorMode.BOX)
             ),
+            vol.Required("deadline_days", default=c.deadline_days if c else 0): sel.NumberSelector(
+                sel.NumberSelectorConfig(min=0, max=MAX_DEADLINE_DAYS, step=1, mode=sel.NumberSelectorMode.BOX)
+            ),
+            vol.Optional("day_calendar", description=_suggest(c.day_calendar if c else None)): sel.EntitySelector(
+                sel.EntitySelectorConfig(domain="calendar")
+            ),
+            vol.Required("own_duty", default=c.own_duty if c else False): sel.BooleanSelector(),
             vol.Optional("area", description=_suggest(c.area if c else None)): sel.AreaSelector(),
             vol.Optional("trigger_hint", description=_suggest(c.trigger_hint if c else None)): sel.TextSelector(),
             vol.Optional("icon", description=_suggest(c.icon if c else None)): sel.IconSelector(),
@@ -211,12 +226,15 @@ def _task_from_form(user_input: dict[str, Any]) -> dict[str, Any]:
         "category": user_input["category"].strip() or DEFAULT_CATEGORY,
         "rhythm": user_input["rhythm"],
         "duration": int(user_input["duration"]),
-        "weekday": user_input.get("weekday") or None,
+        "weekdays": list(user_input.get("weekdays") or []),
         "week_parity": user_input.get("week_parity") or None,
         "time_of_day": user_input.get("time_of_day") or None,
         "eligible": list(user_input.get("eligible") or []),
         "default_assignee": user_input.get("default_assignee") or None,
         "max_postpone_days": int(user_input["max_postpone_days"]),
+        "deadline_days": int(user_input.get("deadline_days") or 0),
+        "day_calendar": user_input.get("day_calendar") or None,
+        "own_duty": bool(user_input.get("own_duty", False)),
         "area": user_input.get("area") or None,
         "trigger_hint": (user_input.get("trigger_hint") or "").strip() or None,
         "icon": user_input.get("icon") or None,

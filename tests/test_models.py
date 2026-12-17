@@ -76,7 +76,7 @@ def test_start_date():
     assert not m.is_due(daily, date(2026, 12, 20))
     assert m.is_due(daily, date(2026, 12, 21))
     # Monatlich ohne letzte Erledigung: ab dem Startdatum fällig (am Wochentag, wenn einer gesetzt ist)
-    monthly = task(rhythm=m.MONTHLY, start="2027-01-09", weekday=5)
+    monthly = task(rhythm=m.MONTHLY, start="2027-01-09", weekdays=[5])
     assert not m.is_due(monthly, date(2027, 1, 2))
     assert m.is_due(monthly, date(2027, 1, 9))
     assert m.is_due(task(rhythm=m.MONTHLY, start="2026-01-01", last_done="2026-12-01"), date(2027, 1, 1))
@@ -86,9 +86,9 @@ def test_planned_points_count_every_due_day():
     monday, sunday = date(2026, 12, 14), date(2026, 12, 20)
     tasks = [
         task(id="a", rhythm=m.DAILY, duration=10),  # 2 P an 7 Tagen
-        task(id="b", weekday=5, duration=20),  # 4 P am Samstag
+        task(id="b", weekdays=[5], duration=20),  # 4 P am Samstag
         task(id="c", rhythm=m.MONTHLY, duration=15),  # 3 P, höchstens einmal
-        task(id="d", rhythm=m.BIWEEKLY, weekday=4, week_parity="even", duration=30),  # KW 51 ist ungerade
+        task(id="d", rhythm=m.BIWEEKLY, weekdays=[4], week_parity="even", duration=30),  # KW 51 ist ungerade
         task(id="e", rhythm=m.ON_DEMAND, duration=30),
         task(id="f", rhythm=m.DAILY, duration=5, active=False),
         task(id="g", rhythm=m.DAILY, duration=5, start="2026-12-19"),  # 1 P ab Samstag
@@ -106,16 +106,16 @@ def test_daily_on_demand_inactive():
 
 def test_weekly_on_weekday_default_monday():
     saturday, monday = date(2026, 12, 19), date(2026, 12, 21)
-    assert m.is_due(task(weekday=5), saturday)
-    assert not m.is_due(task(weekday=4), saturday)
+    assert m.is_due(task(weekdays=[5]), saturday)
+    assert not m.is_due(task(weekdays=[4]), saturday)
     assert m.is_due(task(), monday)
 
 
 def test_biweekly_parity():
     # 18.12.2026: Freitag in KW 51 (ungerade), 25.12.2026: Freitag in KW 52 (gerade)
     fri_odd, fri_even = date(2026, 12, 18), date(2026, 12, 25)
-    even = task(rhythm=m.BIWEEKLY, weekday=4, week_parity="even")
-    odd = task(rhythm=m.BIWEEKLY, weekday=4, week_parity="odd")
+    even = task(rhythm=m.BIWEEKLY, weekdays=[4], week_parity="even")
+    odd = task(rhythm=m.BIWEEKLY, weekdays=[4], week_parity="odd")
     assert m.is_due(even, fri_even) and not m.is_due(even, fri_odd)
     assert m.is_due(odd, fri_odd) and not m.is_due(odd, fri_even)
 
@@ -127,7 +127,7 @@ def test_monthly_and_longer_from_last_done():
     assert m.is_due(task(rhythm=m.QUARTERLY), date(2026, 12, 20))  # nie erledigt → fällig
     assert not m.is_due(task(rhythm=m.YEARLY, last_done="2026-03-01"), date(2026, 12, 20))
     # mit Wochentag nur an diesem Tag
-    assert not m.is_due(task(rhythm=m.MONTHLY, weekday=0), date(2026, 12, 20))
+    assert not m.is_due(task(rhythm=m.MONTHLY, weekdays=[0]), date(2026, 12, 20))
 
 
 def test_add_months_caps_month_end():
@@ -153,7 +153,7 @@ def test_postpone_limit():
         {"rhythm": "sometimes"},
         {"duration": 0},
         {"duration": 2.5},
-        {"weekday": 7},
+        {"weekdays": [7]},
         {"week_parity": "both"},
         {"time_of_day": "night"},
         {"max_postpone_days": -1},
@@ -170,7 +170,7 @@ def test_check_task_rejects(bad):
 
 
 def test_check_task_and_person_accept_valid():
-    m.check_task(task(rhythm=m.BIWEEKLY, weekday=4, week_parity="odd", time_of_day="evening"))
+    m.check_task(task(rhythm=m.BIWEEKLY, weekdays=[4], week_parity="odd", time_of_day="evening"))
     m.check_task(task(icon="mdi:broom"))
     m.check_person(m.Person(id="alex", name="Alex", color="#a1b2c3"))
     with pytest.raises(ValueError):
@@ -344,3 +344,63 @@ def test_follow_up_defaults_and_old_data():
     assert (old.then, old.then_wait) == ([], 0)
     occ = m.Occurrence.from_dict({"task_id": "t", "due": "2026-12-16"})
     assert (occ.after, occ.ready_at) == (None, None)
+
+
+# ------------------------------------------------- Mehrere Wochentage, Frist, eigene Pflicht
+
+
+def test_several_weekdays():
+    workdays = task(weekdays=[0, 1, 2, 3, 4])
+    week = [date(2026, 12, 14) + timedelta(days=n) for n in range(7)]  # Montag bis Sonntag
+    assert [m.is_due(workdays, d) for d in week] == [True] * 5 + [False] * 2
+    two = task(rhythm=m.BIWEEKLY, weekdays=[1, 3], week_parity="odd")  # KW 51 ist ungerade
+    assert [m.is_due(two, d) for d in week] == [False, True, False, True, False, False, False]
+    assert not any(m.is_due(two, d + timedelta(days=7)) for d in week)
+    weekend = task(rhythm=m.MONTHLY, weekdays=[5, 6])
+    assert [m.is_due(weekend, d) for d in week] == [False] * 5 + [True] * 2
+    # Täglich bleibt täglich
+    assert all(m.is_due(task(rhythm=m.DAILY, weekdays=[2]), d) for d in week)
+    assert m.planned_points([workdays], week[0], week[-1]) == 10
+
+
+def test_weekday_list_and_migration():
+    assert m.weekday_list(["fri", "mon", 0, "FRI"]) == [0, 4]
+    assert m.weekday_list("sat") == [5]
+    assert m.weekday_list(None) == m.weekday_list("") == m.weekday_list([]) == []
+    with pytest.raises(ValueError):
+        m.weekday_list(["someday"])
+    old = {"id": "t", "name": "Beispiel", "rhythm": m.WEEKLY, "duration": 10}
+    assert m.Task.from_dict({**old, "weekday": 5}).weekdays == [5]
+    assert m.Task.from_dict({**old, "weekday": None}).weekdays == []
+    assert m.Task.from_dict({**old, "weekday": 5, "weekdays": [1, 2]}).weekdays == [1, 2]
+    fresh = m.Task.from_dict(old)
+    assert (fresh.weekdays, fresh.deadline_days, fresh.day_calendar, fresh.own_duty) == ([], 0, None, False)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"weekdays": [1, 1]},
+        {"weekdays": "mon"},
+        {"deadline_days": -1},
+        {"deadline_days": 61},
+        {"day_calendar": "sensor.beispiel"},
+        {"own_duty": True},
+    ],
+)
+def test_check_task_rejects_new_fields(bad):
+    with pytest.raises(ValueError):
+        m.check_task(task(**bad))
+
+
+def test_check_task_accepts_new_fields():
+    m.check_task(task(weekdays=[0, 4], deadline_days=6, day_calendar="calendar.beispiel"))
+    m.check_task(task(own_duty=True, default_assignee="kim"))
+
+
+def test_own_duties_add_to_the_goal():
+    # Gemeinsame Arbeit wie oben, dazu 10 Punkte eigene Pflichten
+    assert m.targets_for(141, 40, 260, 10) == m.Targets(full=32, goal=29, cap=15)
+    # Nur eigene Pflichten, ohne Anteil an der Hausarbeit
+    assert m.targets_for(141, 0, 260, 10) == m.Targets(full=10, goal=9, cap=5)
+    assert m.targets_for(0, 0, 0, 0) == m.NO_TARGETS

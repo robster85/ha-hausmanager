@@ -10,7 +10,7 @@ from __future__ import annotations
 import calendar
 import math
 import uuid
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time, timedelta, tzinfo
 
@@ -53,6 +53,8 @@ WAITING = "waiting"
 
 # Längste Wartezeit bis zu den Folgeaufgaben, in Minuten
 MAX_THEN_WAIT = 7 * 24 * 60
+# Längste Zeit, die eine Aufgabe nach ihrem Termin hat, bevor sie als überfällig gilt, in Tagen
+MAX_DEADLINE_DAYS = 60
 
 MINUTES_PER_POINT = 5
 
@@ -128,7 +130,9 @@ class Task:
     rhythm: str
     duration: int  # Minuten
     category: str = DEFAULT_CATEGORY
-    weekday: int | None = None  # 0 = Montag … 6 = Sonntag
+    # Wochentage, 0 = Montag … 6 = Sonntag. Wöchentlich und alle 2 Wochen: an diesen Tagen (ohne Angabe Montag),
+    # monatlich und länger: nur an einem dieser Tage
+    weekdays: list[int] = field(default_factory=list)
     week_parity: str | None = None  # "even" / "odd" (ISO-Kalenderwoche), nur biweekly
     time_of_day: str | None = None  # "morning" / "afternoon" / "evening"
     eligible: list[str] = field(default_factory=list)  # Personen, die infrage kommen; leer = alle
@@ -142,12 +146,23 @@ class Task:
     then: list[str] = field(default_factory=list)
     # Minuten bis dahin: 0 = sofort, None = bis ein Auslöser sie freigibt (Knopf, Aktion, Karte)
     then_wait: int | None = 0
+    # Tage nach dem Termin, bis zu denen die Aufgabe noch nicht als überfällig gilt (0 = am selben Tag)
+    deadline_days: int = 0
+    # Nur an Tagen, an denen dieser Kalender einen Termin hat (z. B. nur an Arbeitstagen)
+    day_calendar: str | None = None
+    # Eigene Pflicht der fest zuständigen Person: zählt nur für ihr Wochenziel, nicht zur gemeinsamen Hausarbeit
+    own_duty: bool = False
     last_done: str | None = None  # ISO-Datum
     active: bool = True
     last_generated: str | None = None  # ISO-Datum des letzten Tages, an dem die Aufgabe fällig wurde
 
     @classmethod
     def from_dict(cls, data: dict) -> Task:
+        data = dict(data)
+        # Bis Version 0.8 gab es nur einen Wochentag
+        if "weekdays" not in data and "weekday" in data:
+            weekday = data.pop("weekday")
+            data["weekdays"] = [] if weekday is None else [weekday]
         return cls(**_known_fields(cls, data))
 
     def as_dict(self) -> dict:
@@ -200,8 +215,10 @@ def check_task(task: Task) -> None:
         raise ValueError(f"Unbekannter Rhythmus: {task.rhythm}")
     if not isinstance(task.duration, int) or isinstance(task.duration, bool) or task.duration < 1:
         raise ValueError("Die Dauer muss eine ganze Zahl von mindestens 1 Minute sein")
-    if task.weekday is not None and task.weekday not in range(7):
-        raise ValueError("Der Wochentag muss zwischen 0 (Montag) und 6 (Sonntag) liegen")
+    if not isinstance(task.weekdays, list) or not all(_is_int(d) and d in range(7) for d in task.weekdays):
+        raise ValueError("Wochentage müssen zwischen 0 (Montag) und 6 (Sonntag) liegen")
+    if len(set(task.weekdays)) != len(task.weekdays):
+        raise ValueError("Jeder Wochentag darf nur einmal vorkommen")
     if task.week_parity is not None and task.week_parity not in WEEK_PARITIES:
         raise ValueError("Die Kalenderwoche muss 'even' oder 'odd' sein")
     if task.time_of_day is not None and task.time_of_day not in TIMES_OF_DAY:
@@ -221,6 +238,12 @@ def check_task(task: Task) -> None:
         raise ValueError("Eine Aufgabe kann nicht ihre eigene Folgeaufgabe sein")
     if task.then_wait is not None and (not _is_int(task.then_wait) or not 0 <= task.then_wait <= MAX_THEN_WAIT):
         raise ValueError(f"Die Wartezeit muss zwischen 0 und {MAX_THEN_WAIT} Minuten liegen")
+    if not _is_int(task.deadline_days) or not 0 <= task.deadline_days <= MAX_DEADLINE_DAYS:
+        raise ValueError(f"Die Zeit dafür muss zwischen 0 und {MAX_DEADLINE_DAYS} Tagen liegen")
+    if task.day_calendar is not None and not str(task.day_calendar).startswith("calendar."):
+        raise ValueError("Der Kalender für die Tage muss eine calendar.*-Entität sein")
+    if task.own_duty and not task.default_assignee:
+        raise ValueError("Eine eigene Pflicht braucht eine fest zuständige Person")
 
 
 def check_person(person: Person) -> None:
@@ -257,6 +280,14 @@ def _is_hex_color(value: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def weekday_list(value: object) -> list[int]:
+    """Wochentage als sortierte Liste 0…6, aus Namen ('mon'…'sun') oder Zahlen. Ein einzelner Wert geht auch."""
+    if value is None or value == "":
+        return []
+    items = value if isinstance(value, (list, tuple, set)) else [value]
+    return sorted({index for item in items if (index := weekday_index(item)) is not None})
 
 
 def weekday_index(value: int | str | None) -> int | None:
@@ -317,11 +348,10 @@ class Targets:
 NO_TARGETS = Targets(0, 0, 0)
 
 
-def targets_for(total: float, share: float, shares_sum: float) -> Targets:
-    """Ziele einer Person aus der Wochenarbeit `total` und ihrem Anteil daran."""
-    if total <= 0 or share <= 0 or shares_sum <= 0:
-        return NO_TARGETS
-    full = round_half_up(total * share / shares_sum)
+def targets_for(total: float, share: float, shares_sum: float, own: int = 0) -> Targets:
+    """Ziele einer Person aus der Wochenarbeit `total`, ihrem Anteil daran und ihren eigenen Pflichten `own`."""
+    shared = round_half_up(total * share / shares_sum) if total > 0 and share > 0 and shares_sum > 0 else 0
+    full = shared + max(0, own)
     if full <= 0:
         return NO_TARGETS
     goal = max(1, round_half_up(full * GOAL_PERCENT / 100))
@@ -383,7 +413,7 @@ def add_months(day: date, months: int) -> date:
 def is_due(task: Task, day: date) -> bool:
     """Ob für `task` an `day` ein neuer Termin entstehen soll.
 
-    Feste Rhythmen hängen am Wochentag (ohne Angabe: Montag), monatliche und
+    Feste Rhythmen hängen an den Wochentagen (ohne Angabe: Montag), monatliche und
     längere am Abstand zur letzten Erledigung. „Bei Bedarf“ entsteht nie von
     selbst, sondern nur über einen Auslöser.
     """
@@ -394,11 +424,11 @@ def is_due(task: Task, day: date) -> bool:
     if task.rhythm == DAILY:
         return True
 
-    weekday = task.weekday if task.weekday is not None else 0
+    weekdays = task.weekdays or [0]
     if task.rhythm == WEEKLY:
-        return day.weekday() == weekday
+        return day.weekday() in weekdays
     if task.rhythm == BIWEEKLY:
-        if day.weekday() != weekday:
+        if day.weekday() not in weekdays:
             return False
         parity = task.week_parity or "even"
         week_is_even = day.isocalendar().week % 2 == 0
@@ -407,14 +437,14 @@ def is_due(task: Task, day: date) -> bool:
     months = MONTH_INTERVALS.get(task.rhythm)
     if months is None:
         return False
-    if task.weekday is not None and day.weekday() != task.weekday:
+    if task.weekdays and day.weekday() not in task.weekdays:
         return False
     if task.last_done is None:
         return True
     return day >= add_months(date.fromisoformat(task.last_done), months)
 
 
-def planned_points(tasks: Iterable[Task], first: date, last: date) -> int:
+def planned_points(tasks: Iterable[Task], first: date, last: date, due: Callable[[Task, date], bool] = is_due) -> int:
     """Punkte der Aufgaben mit festem Rhythmus, die von `first` bis `last` anfallen.
 
     Täglich, wöchentlich und alle 2 Wochen zählt jeder fällige Tag, monatlich und
@@ -423,10 +453,10 @@ def planned_points(tasks: Iterable[Task], first: date, last: date) -> int:
     days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
     total = 0
     for task in tasks:
-        due = sum(1 for day in days if is_due(task, day))
+        count = sum(1 for day in days if due(task, day))
         if task.rhythm in MONTH_INTERVALS:
-            due = min(due, 1)
-        total += due * task.points
+            count = min(count, 1)
+        total += count * task.points
     return total
 
 

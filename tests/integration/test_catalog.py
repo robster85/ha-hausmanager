@@ -34,12 +34,15 @@ CATALOG_TASK_KEYS = {
     "rhythm",
     "duration",
     "category",
-    "weekday",
+    "weekdays",
     "week_parity",
     "time_of_day",
     "eligible",
     "default_assignee",
     "max_postpone_days",
+    "deadline_days",
+    "day_calendar",
+    "own_duty",
     "area",
     "trigger_hint",
     "icon",
@@ -94,7 +97,7 @@ async def test_catalog_subscription(hass: HomeAssistant, hass_ws_client: Any, fr
     assert [t["id"] for t in catalog["tasks"]] == ["beispiel_bedarf", "beispiel_samstag", "beispiel_danach"]
     assert all(set(t) == CATALOG_TASK_KEYS for t in catalog["tasks"])
     saturday = next(t for t in catalog["tasks"] if t["id"] == "beispiel_samstag")
-    assert (saturday["weekday"], saturday["eligible"], saturday["points"], saturday["open"]) == (5, ["kim"], 4, 1)
+    assert (saturday["weekdays"], saturday["eligible"], saturday["points"], saturday["open"]) == ([5], ["kim"], 4, 1)
     follow = next(t for t in catalog["tasks"] if t["id"] == "beispiel_danach")
     assert (follow["after"], follow["category"]) == (["beispiel_bedarf"], "Brot")
     # Personen nur mit Name und Farbe: nie Anteile, Kalender, Puffer oder Stichworte
@@ -102,7 +105,10 @@ async def test_catalog_subscription(hass: HomeAssistant, hass_ws_client: Any, fr
         {"id": "alex", "name": "Alex", "color": "#2196f3", "child": False},
         {"id": "kim", "name": "Kim", "color": "#ff9800", "child": True},
     ]
-    assert "share" not in str(catalog) and "calendar" not in str(catalog) and "buffer" not in str(catalog)
+    text = str(catalog)
+    assert "share" not in text and "buffer" not in text and "keyword" not in text and "calendar.beispiel" not in text
+    # Kalender nur, wenn eine Aufgabe einen als Tagesfilter nutzt
+    assert catalog["calendars"] == []
     assert {"id": "beispielraum", "name": "Beispielraum"} in catalog["areas"]
 
     # Jede Änderung schickt den neuen Stand
@@ -125,7 +131,7 @@ async def test_save_creates_and_changes_tasks(
     )
     assert msg["success"] and msg["result"] == {"task_id": "beispiel_neu", "created": True}
     task = manager.tasks["beispiel_neu"]
-    assert (task.name, task.rhythm, task.weekday, task.week_parity) == ("Beispiel neu", "biweekly", 2, "odd")
+    assert (task.name, task.rhythm, task.weekdays, task.week_parity) == ("Beispiel neu", "biweekly", [2], "odd")
 
     # Derselbe Name überschreibt nie eine vorhandene Aufgabe
     same = {"name": "Beispiel neu", "rhythm": "daily", "duration": 5}

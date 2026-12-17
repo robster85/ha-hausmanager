@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.8.0. Eine Wochenplanung ist geplant.
+> Status: frühe Version 0.9.0. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -23,7 +23,7 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentag, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus) |
 
 Aufgaben lassen sich bequemer in der Pflege-Ansicht der Karte anlegen und ändern (siehe unten). Personen, Anteile und Kalender gibt es nur hier.
@@ -77,7 +77,7 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
 - **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
-- **Pflege** (nur für Admins): alle Aufgaben in einer Liste mit Suche und Filter (aktiv, pausiert, bei Bedarf), mit Schalter zum Pausieren. Antippen öffnet das Formular: Name, Symbol, Kategorie, Rhythmus, Wochentag, Kalenderwoche, Tageszeit, erstmals fällig ab, Aufschub, wer infrage kommt, feste Zuständigkeit, Dauer, Folgeaufgaben mit Wartezeit, Bereich, Notiz, aktiv. Darunter steht, wann nach Plan der nächste Termin entsteht. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
+- **Pflege** (nur für Admins): alle Aufgaben in einer Liste mit Suche und Filter (aktiv, pausiert, bei Bedarf), mit Schalter zum Pausieren. Antippen öffnet das Formular: Name, Symbol, Kategorie, Rhythmus, Wochentage (mit Kürzel Mo–Fr), Kalenderwoche, Tageszeit, erstmals fällig ab, nur an Tagen mit Termin in einem Kalender, Aufschub, Zeit dafür, wer infrage kommt, feste Zuständigkeit, eigene Pflicht, Dauer, Folgeaufgaben mit Wartezeit, Bereich, Notiz, aktiv. Darunter steht, wann nach Plan der nächste Termin entsteht. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
 
 Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne Angabe ein Besen. Die Karte bekommt nur Anzeigedaten: Anteile, Kalender und Stichworte für besondere Tage bleiben in der Integration.
 
@@ -86,12 +86,16 @@ Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne A
 | Rhythmus | Fällig |
 |---|---|
 | Täglich | jeden Tag |
-| Wöchentlich | am gewählten Wochentag (ohne Angabe Montag) |
-| Alle 2 Wochen | am gewählten Wochentag in geraden oder ungeraden Kalenderwochen |
-| Monatlich, Quartal, Halbjährlich, Jährlich | gezählt ab der letzten Erledigung, auf Wunsch nur an einem bestimmten Wochentag |
+| Wöchentlich | an jedem gewählten Wochentag (ohne Angabe Montag), z. B. Montag bis Freitag |
+| Alle 2 Wochen | an den gewählten Wochentagen in geraden oder ungeraden Kalenderwochen |
+| Monatlich, Quartal, Halbjährlich, Jährlich | gezählt ab der letzten Erledigung, auf Wunsch nur an bestimmten Wochentagen |
 | Bei Bedarf | nie von selbst, nur über den Knopf oder `hausmanager.trigger` |
 
 Mit „Erstmals fällig ab“ wird eine Aufgabe vor diesem Tag nie fällig. So lassen sich z. B. monatliche Aufgaben über den Monat verteilen.
+
+**Nur an Tagen mit Termin:** Ist bei einer Aufgabe ein Kalender gewählt, entsteht sie nur an Tagen, an denen dieser Kalender mindestens einen Termin hat (auch ganztägig). Tage ohne Termin fallen aus, z. B. im Urlaub. Die Integration liest dafür die laufende Woche und die nächsten 14 Tage. Ist der Kalender nicht lesbar oder ein Tag weiter weg, gilt der Tag, als gäbe es keinen Filter. Von solchen Kalendern bekommt nur die Pflege-Ansicht etwas zu sehen, und zwar nur, an welchen Tagen etwas eingetragen ist, nie die Termine selbst.
+
+**Zeit dafür:** So viele Tage nach dem Fälligkeitstag gilt ein Termin noch nicht als überfällig. Ein Termin am Montag mit 6 Tagen Zeit steht auf der Karte mit „bis Sonntag“ und ist erst ab dem folgenden Montag überfällig. Ohne Angabe (0) ist er ab dem nächsten Tag überfällig.
 
 Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht.
 
@@ -169,7 +173,8 @@ Belohnt wird, wer seinen Teil schafft, nicht wer am meisten macht. Alle Ziele h�
 
 - **Punkte:** 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1. Punkte sind nur Spielwährung.
 - **Wochenarbeit:** Zu Wochenbeginn rechnet die Integration aus, wie viele Punkte in der Woche anfallen: alle Aufgaben mit festem Rhythmus plus der Tagesdurchschnitt der Aufgaben „bei Bedarf“ aus den letzten 4 Wochen.
-- **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet. Die Ziele stehen dann für die ganze Woche fest.
+- **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet, plus die eigenen Pflichten der Person. Die Ziele stehen dann für die ganze Woche fest.
+- **Eigene Pflicht:** eine Aufgabe mit fester Zuständigkeit, die nur diese Person betrifft. Sie zählt nicht zur Wochenarbeit aller, sondern kommt mit ihren Punkten nur auf den vollen Anteil dieser Person. Die Automatik rechnet sie bei der Verteilung der übrigen Aufgaben nicht an.
 - **Wochenziel:** 90 % des vollen Anteils. Erreicht gibt es einen Stern, einmal pro Woche.
 - **Bonustopf:** Punkte über dem vollen Anteil, pro Woche höchstens ein halbes Wochenziel. Liegt ein ganzes Wochenziel im Topf, gibt es einen Bonusstern, der Rest bleibt drin.
 - **Saison:** 26 Wochen. Wochen ohne fällige Aufgaben zählen nicht mit. Alle 6 Sterne der Saison gibt es einen Edelstein: Rubin, Saphir, Smaragd, Amethyst, Topas, Diamant. Wer jede Woche sein Ziel schafft, hat am Ende den Amethyst, Topas und Diamant gibt es nur mit Bonussternen. Zum Saisonende wandern die Edelsteine in die Schatzkiste (`treasure`), dann beginnt die Reihe neu.
@@ -215,7 +220,7 @@ data:
       child: true
       color: "#ff9800"
       share: 40
-      calendars: [calendar.kim_schule]
+      calendars: [calendar.kim]
       buffer: 30
   tasks:
     - name: Briefkasten leeren
@@ -230,9 +235,17 @@ data:
     - name: Fahrräder prüfen
       rhythm: monthly
       duration: 30
-      weekday: sat
+      weekdays: [sat]
       max_postpone_days: 7
       start: "2027-01-09"
+    - name: Beispiel werktags
+      rhythm: weekly
+      duration: 15
+      weekdays: [mon, tue, wed, thu, fri]
+      default_assignee: kim
+      own_duty: true
+      deadline_days: 1
+      day_calendar: calendar.beispiel
 ```
 
 ## Events

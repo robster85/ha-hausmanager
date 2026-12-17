@@ -13,7 +13,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.8.0";
+const CARD_VERSION = "0.9.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -292,6 +292,7 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
 .pf-field { display: flex; flex-direction: column; gap: 5px; }
 .pf-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pf-gap { width: 1px; height: 24px; margin: 0 4px; background: var(--border); }
 .pf-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border-radius: 999px; background: var(--chip);
   font-size: 14px; font-weight: 600; color: var(--muted); }
 .pf-chip.on { background: var(--text); color: var(--card); }
@@ -451,11 +452,14 @@ const MONTHS_OF = { monthly: 1, quarterly: 3, half_yearly: 6, yearly: 12 };
 // Wie oft eine Aufgabe pro Woche im Schnitt anfällt, für die Summe in der Kopfzeile
 const PER_WEEK = { daily: 7, weekly: 1, biweekly: 0.5, monthly: 12 / 52, quarterly: 4 / 52, half_yearly: 2 / 52, yearly: 1 / 52 };
 const WD_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TOD_CHOICES = [["", "Egal"], ["morning", "Morgens"], ["afternoon", "Nachmittags"], ["evening", "Abends"]];
 const PF_FILTERS = [["all", "Alle"], ["active", "Aktiv"], ["paused", "Pausiert"], ["on_demand", "Bei Bedarf"]];
 const MAX_WAIT = 7 * 24 * 60;
 const MAX_DURATION = 1440;
 const MAX_POSTPONE = 365;
+const MAX_DEADLINE = 60;
+const WORKDAYS = [0, 1, 2, 3, 4];
 const DEFAULT_CATEGORY = "Allgemein";
 const ICON_FORMAT = /^[a-z0-9-]+:[a-z0-9-]+$/i;
 // Eine Auswahl typischer Haushaltssymbole; dazu kommen die Symbole, die schon vergeben sind
@@ -503,22 +507,47 @@ function isDue(t, iso) {
   if (t.start && iso < t.start) return false;
   if (t.rhythm === "daily") return true;
   const wd = weekdayOf(iso);
-  const weekday = t.weekday ?? 0;
-  if (t.rhythm === "weekly") return wd === weekday;
-  if (t.rhythm === "biweekly") return wd === weekday && (isoWeek(iso) % 2 === 0) === ((t.week_parity || "even") === "even");
+  const chosen = t.weekdays || [];
+  const days = chosen.length ? chosen : [0];
+  if (t.rhythm === "weekly") return days.includes(wd);
+  if (t.rhythm === "biweekly") return days.includes(wd) && (isoWeek(iso) % 2 === 0) === ((t.week_parity || "even") === "even");
   const months = MONTHS_OF[t.rhythm];
   if (!months) return false;
-  if (t.weekday !== null && t.weekday !== undefined && wd !== t.weekday) return false;
+  if (chosen.length && !chosen.includes(wd)) return false;
   return !t.last_done || iso >= addMonths(t.last_done, months);
 }
 
+// Mit „nur an Tagen mit Termin“: Tage, die der Kalender kennt, zählen nur mit Termin; unbekannte Tage gelten
+function dueOn(t, iso, cal) {
+  if (!isDue(t, iso)) return false;
+  if (!t.day_calendar || !cal) return true;
+  const c = (cal.calendars || []).find((x) => x.id === t.day_calendar);
+  const range = cal.calendar_range;
+  if (!c || !c.days || !range || iso < range[0] || iso > range[1]) return true;
+  return c.days.includes(iso);
+}
+
 // Erster Tag ab morgen, an dem ein Termin entsteht. Heute ist schon verteilt
-function nextDue(t, today) {
+function nextDue(t, today, cal = null) {
   const first = dayNum(today) + 1;
   for (let n = first; n < first + 400; n += 1) {
-    if (isDue(t, isoOf(n))) return isoOf(n);
+    if (dueOn(t, isoOf(n), cal)) return isoOf(n);
   }
   return null;
+}
+
+// Wochentage kurz: zusammenhängende ab drei Tagen als Spanne, z. B. „Mo–Fr“ oder „Mo, Mi“
+function weekdaysText(days) {
+  const list = [...new Set(days)].sort((a, b) => a - b);
+  const parts = [];
+  for (let i = 0; i < list.length; ) {
+    let j = i;
+    while (j + 1 < list.length && list[j + 1] === list[j] + 1) j += 1;
+    if (j - i >= 2) parts.push(`${WD_SHORT[list[i]]}–${WD_SHORT[list[j]]}`);
+    else for (let k = i; k <= j; k += 1) parts.push(WD_SHORT[list[k]]);
+    i = j + 1;
+  }
+  return parts.join(", ");
 }
 
 function span(minutes) {
@@ -634,14 +663,17 @@ class PflegeView {
       category: String(d.category || "").trim() || DEFAULT_CATEGORY,
       icon: String(d.icon || "").trim() || null,
       rhythm: d.rhythm,
-      weekday: weekly ? d.weekday ?? 0 : monthly ? d.weekday ?? null : null,
+      weekdays: weekly ? ((d.weekdays || []).length ? [...d.weekdays].sort((a, b) => a - b) : [0]) : monthly ? [...(d.weekdays || [])].sort((a, b) => a - b) : [],
       week_parity: d.rhythm === "biweekly" ? d.week_parity || "even" : null,
       time_of_day: d.time_of_day || null,
       start: d.rhythm === "on_demand" ? null : d.start || null,
       max_postpone_days: d.max_postpone_days,
+      deadline_days: d.deadline_days ?? 0,
+      day_calendar: d.rhythm === "on_demand" ? null : d.day_calendar || null,
       duration: d.duration,
       eligible: [...(d.eligible || [])],
       default_assignee: d.default_assignee || null,
+      own_duty: !!(d.own_duty && d.default_assignee),
       then,
       then_wait: then.length ? (d.then_wait ?? null) : 0,
       area: d.area || null,
@@ -654,6 +686,7 @@ class PflegeView {
     if (!p.name) return "Der Name fehlt.";
     if (!isInt(p.duration, 1, MAX_DURATION)) return `Die Dauer muss zwischen 1 und ${MAX_DURATION} Minuten liegen.`;
     if (!isInt(p.max_postpone_days, 0, MAX_POSTPONE)) return `Aufschieben geht zwischen 0 und ${MAX_POSTPONE} Tagen.`;
+    if (!isInt(p.deadline_days, 0, MAX_DEADLINE)) return `„Zeit dafür“ geht zwischen 0 und ${MAX_DEADLINE} Tagen.`;
     if (p.then_wait !== null && !isInt(p.then_wait, 0, MAX_WAIT)) return "Die Wartezeit darf höchstens 7 Tage sein.";
     if (p.icon && !ICON_FORMAT.test(p.icon)) return "Das Symbol schreibt man z. B. so: mdi:broom";
     return "";
@@ -712,7 +745,8 @@ class PflegeView {
   _rhythmText(t) {
     let text = RHYTHM_LABEL[t.rhythm] || t.rhythm;
     const weekly = t.rhythm === "weekly" || t.rhythm === "biweekly";
-    if (weekly || (t.rhythm in MONTHS_OF && t.weekday !== null && t.weekday !== undefined)) text += `, ${WD_SHORT[t.weekday ?? 0]}`;
+    const days = t.weekdays || [];
+    if (weekly || (t.rhythm in MONTHS_OF && days.length)) text += `, ${weekdaysText(days.length ? days : [0])}`;
     if (t.time_of_day && t.rhythm !== "on_demand") text += `, ${TIMES[t.time_of_day]}`;
     return text;
   }
@@ -754,7 +788,9 @@ class PflegeView {
     }
     const all = this._tasks();
     const paused = all.filter((t) => !t.active).length;
-    const minutes = all.filter((t) => t.active).reduce((n, t) => n + t.duration * (PER_WEEK[t.rhythm] || 0), 0);
+    // Wöchentlich und alle 2 Wochen an mehreren Tagen zählt jeder Tag
+    const times = (t) => (PER_WEEK[t.rhythm] || 0) * (t.rhythm === "weekly" || t.rhythm === "biweekly" ? Math.max(1, (t.weekdays || []).length) : 1);
+    const minutes = all.filter((t) => t.active).reduce((n, t) => n + t.duration * times(t), 0);
     const hours = (Math.round(minutes / 30) / 2).toLocaleString("de-DE");
     if (sum) sum.textContent = `${plural(all.length, "Aufgabe", "Aufgaben")} · ${paused} pausiert · nach Plan ≈ ${hours} h pro Woche`;
     const q = st.query.trim().toLocaleLowerCase("de");
@@ -788,6 +824,9 @@ class PflegeView {
     if (!t.active) tags.push(`<span class="pf-tag off">pausiert</span>`);
     else if (t.start && t.start > this._today()) tags.push(`<span class="pf-tag">ab ${shortDate(t.start)}</span>`);
     if (t.then.length) tags.push(`<span class="pf-tag">${glyph(GLYPHS.chain, { size: 13, stroke: 2 })}${t.then.length}</span>`);
+    if (t.day_calendar) tags.push(`<span class="pf-tag" title="Nur an Tagen mit Termin">${glyph(GLYPHS.calendar, { size: 13, stroke: 2 })}</span>`);
+    if (t.deadline_days) tags.push(`<span class="pf-tag">+${t.deadline_days} T</span>`);
+    if (t.own_duty) tags.push(`<span class="pf-tag">eigene Pflicht</span>`);
     const meta = [this._rhythmText(t), `${t.duration} min`, this._whoText(t)];
     return `
       <div class="pf-row${sel ? " sel" : ""}${t.active ? "" : " off"}">
@@ -850,9 +889,11 @@ class PflegeView {
     const rhythms = RHYTHMS.map(([k, label]) => set("rhythm", k, label, d.rhythm === k)).join("");
     let when = "";
     if (weekly || monthly) {
-      const days = WD_SHORT.map((label, n) => set("weekday", n, label, (weekly ? d.weekday ?? 0 : d.weekday) === n)).join("");
-      when += `<div class="pf-label">${weekly ? "Wochentag" : "Nur an einem Wochentag?"}</div>
-        <div class="pf-chips" role="group" aria-label="Wochentag">${monthly ? set("weekday", "", "Egal", d.weekday === null || d.weekday === undefined) : ""}${days}</div>`;
+      const shown = p.weekdays;
+      const days = WD_SHORT.map((label, n) => this._chip(shown.includes(n), "wd", n, label)).join("");
+      const work = shown.length === WORKDAYS.length && WORKDAYS.every((n) => shown.includes(n));
+      when += `<div class="pf-label">${weekly ? "Wochentage" : "Nur an bestimmten Wochentagen?"}</div>
+        <div class="pf-chips" role="group" aria-label="Wochentage">${monthly ? this._chip(!shown.length, "wd", "", "Egal") : ""}${days}<span class="pf-gap"></span>${this._chip(work, "wd", "work", "Mo–Fr")}</div>`;
     }
     if (d.rhythm === "biweekly") {
       const week = isoWeek(today);
@@ -870,6 +911,7 @@ class PflegeView {
         <label class="pf-field"><span class="pf-label">Erstmals fällig ab</span>
           <span class="pf-inline-row"><input class="pf-input pf-date" type="date" data-pf-in="start" value="${esc(d.start || "")}" min="${today}">
           ${d.start ? `<button class="action press pf-small" data-pf="set" data-k="start" data-v="">Ohne</button>` : ""}</span></label>`;
+      when += this._calendarField(d);
     }
 
     const persons = this._persons();
@@ -971,6 +1013,14 @@ class PflegeView {
           <button class="round press" data-pf="step" data-k="max_postpone_days" data-d="1" aria-label="Einen Tag mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
           <span class="sub">Tage</span>
         </div>
+        <div class="pf-label">Zeit dafür</div>
+        <div class="pf-stepper">
+          <button class="round press" data-pf="step" data-k="deadline_days" data-d="-1" aria-label="Einen Tag weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
+          <input class="pf-input" type="number" inputmode="numeric" min="0" max="${MAX_DEADLINE}" data-pf-in="deadline_days" value="${Number.isFinite(d.deadline_days) ? d.deadline_days : ""}" aria-label="Tage Zeit">
+          <button class="round press" data-pf="step" data-k="deadline_days" data-d="1" aria-label="Einen Tag mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
+          <span class="sub">Tage</span>
+        </div>
+        <div class="note" data-pf-deadline>${esc(this._deadlineText(p))}</div>
         <div class="pf-next" data-pf-next>${this._nextText(p, t)}</div>
       </div>
       <div class="pf-sec">
@@ -980,6 +1030,14 @@ class PflegeView {
         <div class="pf-label">Fest zuständig</div>
         <div class="pf-chips" role="group" aria-label="Fest zuständig">${fixed}</div>
         <div class="note">${whoNote}</div>
+        ${
+          d.default_assignee
+            ? `<div class="pf-switchrow">
+              <span class="grow">Eigene Pflicht<small>${esc(this._ownText(p))}</small></span>
+              <button class="pf-switch" role="switch" aria-checked="${p.own_duty}" data-pf="own" aria-label="Eigene Pflicht"></button>
+            </div>`
+            : ""
+        }
       </div>
       <div class="pf-sec">
         <h3>Dauer</h3>
@@ -1013,6 +1071,39 @@ class PflegeView {
       <div class="pf-foot" data-pf-foot>${this._foot()}</div>`;
   }
 
+  _calendarField(d) {
+    const cals = (this.st.cat && this.st.cat.calendars) || [];
+    const label = `<span class="pf-label">Nur an Tagen mit Termin im Kalender</span>`;
+    if (!cals.length)
+      return `<div class="pf-field">${label}<div class="note">Zum Beispiel nur an Arbeitstagen. Den Kalender wählst du einmal unter Konfigurieren (Aufgabe bearbeiten), danach steht er hier für alle Aufgaben zur Auswahl.</div></div>`;
+    const options = cals.map((c) => `<option value="${esc(c.id)}"${d.day_calendar === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+    const note = d.day_calendar
+      ? "An Tagen ohne Termin in diesem Kalender entsteht keine Aufgabe, z. B. im Urlaub."
+      : "Weitere Kalender wählst du unter Konfigurieren (Aufgabe bearbeiten).";
+    return `<label class="pf-field">${label}
+        <select class="pf-input" data-pf-in="day_calendar"><option value="">Jeden Tag nach Rhythmus</option>${options}</select></label>
+      <div class="note">${note}</div>`;
+  }
+
+  _deadlineText(p) {
+    const n = p.deadline_days;
+    if (!Number.isFinite(n) || n <= 0) return "Am Fälligkeitstag erledigen, ab dem nächsten Tag gilt sie als überfällig.";
+    const weekly = p.rhythm === "weekly" || p.rhythm === "biweekly";
+    const days = n === 1 ? "einen Tag" : `${n} Tage`;
+    if (weekly && p.weekdays.length === 1 && n < 7) {
+      const wd = p.weekdays[0];
+      return `Fällig ${WD_LONG[wd]}, Zeit bis ${WD_LONG[(wd + n) % 7]}. Erst danach gilt sie als überfällig.`;
+    }
+    return `Nach dem Fälligkeitstag bleiben ${days} Zeit, erst danach gilt sie als überfällig.`;
+  }
+
+  _ownText(p) {
+    const name = this._personName(p.default_assignee);
+    return p.own_duty
+      ? `Zählt nicht zur gemeinsamen Hausarbeit: Die Punkte kommen zusätzlich auf das Wochenziel von ${name}.`
+      : `Für Pflichten, die nur ${name} betreffen. Dann zählt sie nicht zur gemeinsamen Hausarbeit.`;
+  }
+
   _pointsText(duration) {
     return Number.isFinite(duration) && duration >= 1 ? `min · ${plural(pointsOf(duration), "Punkt", "Punkte")}` : "min";
   }
@@ -1025,12 +1116,16 @@ class PflegeView {
     else if (p.rhythm === "on_demand")
       text = t && t.after.length ? "Kommt als Folgeaufgabe, außerdem über den Knopf oder die Kachel." : "Bei Bedarf: über die Kachel auf der Karte, den Knopf oder eine Automation.";
     else {
-      const next = nextDue({ ...p, last_done: t ? t.last_done : null }, today);
+      const next = nextDue({ ...p, last_done: t ? t.last_done : null }, today, this.st.cat);
       const when = next && (dayNum(next) - dayNum(today) === 1 ? "morgen" : longDate(next));
       if (!next) text = "Kein Termin im nächsten Jahr.";
       else if (p.rhythm in MONTHS_OF && !(t && t.last_done) && !p.start)
         text = `Nächster Termin nach Plan: ${when}, weil sie noch nie erledigt wurde. Später geht mit „Erstmals fällig ab“.`;
       else text = `Nächster Termin nach Plan: ${when}.`;
+      if (p.day_calendar) {
+        const cal = ((this.st.cat && this.st.cat.calendars) || []).find((c) => c.id === p.day_calendar);
+        text += cal && cal.days ? " Nur an Tagen mit Termin im Kalender." : " Den Kalender kann Hausmanager gerade nicht lesen, bis dahin gilt jeder Tag.";
+      }
       if (t && t.open) text += " Gerade steht noch einer offen.";
     }
     return `${icon}<span>${esc(text)}</span>`;
@@ -1162,6 +1257,14 @@ class PflegeView {
       case "set":
         this._set(el.dataset.k, v);
         break;
+      case "wd":
+        this._toggleWeekday(v);
+        break;
+      case "own":
+        if (!d) return;
+        d.own_duty = !d.own_duty;
+        this._renderEdit(true);
+        break;
       case "elig":
         if (!d) return;
         d.eligible = !v ? [] : d.eligible.includes(v) ? d.eligible.filter((x) => x !== v) : [...d.eligible, v];
@@ -1271,6 +1374,14 @@ class PflegeView {
       case "max_postpone_days":
         d.max_postpone_days = num(el.value);
         break;
+      case "deadline_days":
+        d.deadline_days = num(el.value);
+        this._updateDeadline();
+        break;
+      case "day_calendar":
+        d.day_calendar = el.value || null;
+        this._renderEdit(true);
+        return;
       case "start":
         d.start = el.value || null;
         this._updateNext();
@@ -1296,6 +1407,28 @@ class PflegeView {
     this._renderFoot();
   }
 
+  _updateDeadline() {
+    const el = this.slot.querySelector("[data-pf-deadline]");
+    if (el && this.st.draft) el.textContent = this._deadlineText(this._payload(this.st.draft));
+  }
+
+  _toggleWeekday(v) {
+    const d = this.st.draft;
+    if (!d) return;
+    const weekly = d.rhythm === "weekly" || d.rhythm === "biweekly";
+    let days = this._payload(d).weekdays;
+    if (v === "") days = [];
+    else if (v === "work") days = [...WORKDAYS];
+    else {
+      const n = Number(v);
+      days = days.includes(n) ? days.filter((x) => x !== n) : [...days, n];
+    }
+    // Wöchentlich braucht mindestens einen Tag
+    if (weekly && !days.length) return;
+    d.weekdays = days.sort((a, b) => a - b);
+    this._renderEdit(true);
+  }
+
   _updatePoints() {
     const el = this.slot.querySelector("[data-pf-points]");
     if (el && this.st.draft) el.textContent = this._pointsText(this.st.draft.duration);
@@ -1310,10 +1443,9 @@ class PflegeView {
   _set(k, v) {
     const d = this.st.draft;
     if (!d) return;
-    if (k === "weekday") d.weekday = v === "" ? null : Number(v);
-    else if (k === "rhythm") {
+    if (k === "rhythm") {
       d.rhythm = v;
-      if ((v === "weekly" || v === "biweekly") && (d.weekday === null || d.weekday === undefined)) d.weekday = 0;
+      if ((v === "weekly" || v === "biweekly") && !(d.weekdays || []).length) d.weekdays = [0];
     } else d[k] = v || null;
     this._renderEdit(true);
   }
@@ -1321,12 +1453,13 @@ class PflegeView {
   _step(k, delta) {
     const d = this.st.draft;
     if (!d) return;
-    const [min, max] = k === "duration" ? [1, MAX_DURATION] : [0, MAX_POSTPONE];
+    const [min, max] = k === "duration" ? [1, MAX_DURATION] : k === "deadline_days" ? [0, MAX_DEADLINE] : [0, MAX_POSTPONE];
     const now = Number.isFinite(d[k]) ? d[k] : min;
     d[k] = Math.max(min, Math.min(max, now + delta));
     const input = this.slot.querySelector(`[data-pf-in="${k}"]`);
     if (input) input.value = d[k];
     if (k === "duration") this._updatePoints();
+    if (k === "deadline_days") this._updateDeadline();
     this._renderFoot();
   }
 
@@ -1351,8 +1484,9 @@ class PflegeView {
     this._clear();
     st.create = true;
     const empty = {
-      name: "", category: DEFAULT_CATEGORY, icon: null, rhythm: "weekly", weekday: null, week_parity: null, time_of_day: null,
-      start: null, max_postpone_days: 3, duration: 10, eligible: [], default_assignee: null, then: [], then_wait: 0,
+      name: "", category: DEFAULT_CATEGORY, icon: null, rhythm: "weekly", weekdays: [0], week_parity: null, time_of_day: null,
+      start: null, max_postpone_days: 3, deadline_days: 0, day_calendar: null, duration: 10, eligible: [], default_assignee: null,
+      own_duty: false, then: [], then_wait: 0,
       area: null, trigger_hint: null, active: true,
     };
     st.draft = from ? { ...JSON.parse(JSON.stringify(from)), name: `${from.name} (Kopie)` } : empty;
@@ -1638,6 +1772,15 @@ class HausmanagerCard extends HTMLElement {
   _dayWord(iso) {
     const n = this._offset(iso);
     return n === 1 ? "morgen" : n === 2 ? "übermorgen" : this._weekday(iso);
+  }
+
+  // Bis wann eine offene Aufgabe mit „Zeit dafür“ Zeit hat; leer ohne Frist oder wenn sie schon überfällig ist
+  _until(item) {
+    if (!item.until || item.status !== "open" || item.late > 0) return "";
+    const n = this._offset(item.until);
+    if (n <= 0) return "bis heute";
+    if (n === 1) return "bis morgen";
+    return n < 7 ? `bis ${this._weekday(item.until)}` : `bis ${shortDate(item.until)}`;
   }
 
   // Von welchem kommenden Tag eine offene Aufgabe vorgezogen ist; leer, wenn der Tag schon da ist
@@ -1963,6 +2106,7 @@ class HausmanagerCard extends HTMLElement {
               <span>${i.duration} min · ${i.points} P</span>
               ${tod ? `<span class="tod">${glyph(i.time_of_day === "evening" ? GLYPHS.moon : GLYPHS.sun, { size: 13, stroke: 2 })}${tod}</span>` : ""}
               ${i.late > 0 ? `<span class="late">${i.late >= LONG_WAIT_DAYS ? glyph(GLYPHS.hourglass, { size: 12, stroke: 2.2 }) : ""}${i.late === 1 ? "seit gestern" : `seit ${i.late} Tagen`}</span>` : ""}
+              ${this._until(i) ? `<span>${esc(this._until(i))}</span>` : ""}
               ${this._pulledFrom(i) ? `<span class="pulled">${glyph(GLYPHS.pull, { size: 12, stroke: 2.2 })}von ${esc(this._pulledFrom(i))}</span>` : i.manual ? "<span>von Hand</span>" : ""}
             </span>
           </span>
@@ -2032,6 +2176,7 @@ class HausmanagerCard extends HTMLElement {
     const meta = [si.category, `${si.duration} min`, plural(si.points, "Punkt", "Punkte")];
     if (si.time_of_day) meta.push(TIMES[si.time_of_day]);
     if (si.late > 0) meta.push(si.late === 1 ? "seit gestern" : `seit ${si.late} Tagen`);
+    if (this._until(si)) meta.push(`Zeit ${this._until(si)}`);
     if (this._pulledFrom(si)) meta.push(`vorgezogen von ${this._pulledFrom(si)}`);
     meta.push(lane === FAMILY ? "für alle" : `bei ${this._nameOf(lane)}`);
     let body = "";
@@ -2224,6 +2369,8 @@ class HausmanagerCard extends HTMLElement {
       [GLYPHS.levelUp, "none", t.text, "Level steigen mit allen Sternen und bleiben über die Saison hinaus: Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9."],
       [GLYPHS.sparkle, "none", t.text, "Wer alle eigenen Aufgaben des Tages erledigt hat, bekommt ein Feuerwerk."],
     ];
+    if (this._board.own_duties)
+      rules.splice(2, 0, [GLYPHS.target, "none", t.text, "Eigene Pflichten zählen nur für die Person, der sie gehören: Ihre Punkte kommen zusätzlich auf deren Wochenziel, an der gemeinsamen Hausarbeit ändern sie nichts."]);
     const ladder = GEMS.map((name, k) => {
       const [fill, stroke] = GEM_PAINT[name];
       const standard = name === "Amethyst";

@@ -184,26 +184,30 @@ async def test_task_add_edit_remove(hass: HomeAssistant, freezer: FrozenDateTime
     assert result["step_id"] == "task_edit"
     result = await _send(hass, result, {"task_id": "beispiel_bedarf"})
     assert result["step_id"] == "task_form"
-    result = await _send(
-        hass,
-        result,
-        {
-            "name": "Beispiel Samstag",
-            "category": "Beispiele",
-            "rhythm": "weekly",
-            "duration": 20,
-            "weekday": "sat",
-            "max_postpone_days": 1,
-            "start": "2027-01-09",
-            "active": True,
-        },
-    )
+    form = {
+        "name": "Beispiel Samstag",
+        "category": "Beispiele",
+        "rhythm": "weekly",
+        "duration": 20,
+        "weekdays": ["sat", "sun"],
+        "max_postpone_days": 1,
+        "deadline_days": 2,
+        "own_duty": True,
+        "start": "2027-01-09",
+        "active": True,
+    }
+    # Eine eigene Pflicht braucht eine feste Zuständigkeit
+    result = await _send(hass, result, form)
+    assert (result["type"], result["errors"]) == (FlowResultType.FORM, {"base": "invalid"})
+    assert "fest zuständige" in result["description_placeholders"]["error"]
+    result = await _send(hass, result, {**form, "own_duty": False})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     task = entry.runtime_data.tasks["beispiel_bedarf"]
-    assert (task.name, task.rhythm, task.weekday, task.eligible, task.trigger_hint, task.start, task.icon) == (
+    assert (task.deadline_days, task.own_duty, task.day_calendar) == (2, False, None)
+    assert (task.name, task.rhythm, task.weekdays, task.eligible, task.trigger_hint, task.start, task.icon) == (
         "Beispiel Samstag",
         "weekly",
-        5,
+        [5, 6],
         [],
         None,
         "2027-01-09",

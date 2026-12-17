@@ -5,9 +5,19 @@ from __future__ import annotations
 import voluptuous as vol
 from homeassistant.helpers import config_validation as cv
 
-from .models import MAX_BUFFER, MAX_THEN_WAIT, PREFERENCES, RHYTHMS, TIMES_OF_DAY, WEEK_PARITIES, WEEKDAYS
+from .models import (
+    MAX_BUFFER,
+    MAX_DEADLINE_DAYS,
+    MAX_THEN_WAIT,
+    PREFERENCES,
+    RHYTHMS,
+    TIMES_OF_DAY,
+    WEEK_PARITIES,
+    WEEKDAYS,
+)
 
 _OPTIONAL_STR = vol.Any(None, cv.string)
+_WEEKDAY = vol.Any(vol.In(WEEKDAYS), vol.All(vol.Coerce(int), vol.Range(min=0, max=6)))
 
 PERSON_FIELDS = {
     vol.Optional("name"): cv.string,
@@ -28,7 +38,9 @@ TASK_FIELDS = {
     vol.Optional("rhythm"): vol.In(RHYTHMS),
     vol.Optional("duration"): vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
     vol.Optional("category"): cv.string,
-    vol.Optional("weekday"): vol.Any(None, vol.In(WEEKDAYS), vol.All(vol.Coerce(int), vol.Range(min=0, max=6))),
+    # Ein Tag (wie bis Version 0.8) oder mehrere
+    vol.Optional("weekday"): vol.Any(None, _WEEKDAY),
+    vol.Optional("weekdays"): vol.All(cv.ensure_list, [_WEEKDAY]),
     vol.Optional("week_parity"): vol.Any(None, vol.In(WEEK_PARITIES)),
     vol.Optional("time_of_day"): vol.Any(None, vol.In(TIMES_OF_DAY)),
     vol.Optional("eligible"): vol.All(cv.ensure_list, [cv.string]),
@@ -40,5 +52,8 @@ TASK_FIELDS = {
     vol.Optional("start"): vol.Any(None, cv.date),
     vol.Optional("then"): vol.All(cv.ensure_list, [cv.string]),
     vol.Optional("then_wait"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_THEN_WAIT))),
+    vol.Optional("deadline_days"): vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_DEADLINE_DAYS)),
+    vol.Optional("day_calendar"): vol.Any(None, "", cv.entity_domain("calendar")),
+    vol.Optional("own_duty"): cv.boolean,
     vol.Optional("active"): cv.boolean,
 }

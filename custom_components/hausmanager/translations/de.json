@@ -110,12 +110,15 @@
           "category": "Kategorie",
           "rhythm": "Rhythmus",
           "duration": "Dauer",
-          "weekday": "Wochentag",
+          "weekdays": "Wochentage",
           "week_parity": "Kalenderwoche",
           "time_of_day": "Tageszeit",
           "eligible": "Wer kommt infrage",
           "default_assignee": "Feste Zuständigkeit",
           "max_postpone_days": "Max. Aufschub (Tage)",
+          "deadline_days": "Zeit dafür (Tage)",
+          "day_calendar": "Nur an Tagen mit Termin in",
+          "own_duty": "Eigene Pflicht",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
           "icon": "Symbol",
@@ -127,11 +130,14 @@
         "data_description": {
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
           "duration": "1 Punkt pro angefangene 5 Minuten.",
-          "weekday": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag.",
+          "weekdays": "Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung.",
           "week_parity": "Nur für „alle 2 Wochen“.",
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
+          "deadline_days": "Tage nach dem Fälligkeitstag, bis es als überfällig gilt, z. B. 6 für „bis Sonntag“ bei Montag. 0: am selben Tag.",
+          "day_calendar": "Optional. Die Aufgabe kommt nur an Tagen mit mindestens einem Termin in diesem Kalender, z. B. nur an Arbeitstagen. Ist der Kalender nicht lesbar, gilt jeder Tag.",
+          "own_duty": "Braucht eine feste Zuständigkeit. Zählt nicht zur gemeinsamen Hausarbeit: die Punkte kommen stattdessen auf das Wochenziel dieser Person.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
@@ -154,12 +160,15 @@
           "category": "Kategorie",
           "rhythm": "Rhythmus",
           "duration": "Dauer",
-          "weekday": "Wochentag",
+          "weekdays": "Wochentage",
           "week_parity": "Kalenderwoche",
           "time_of_day": "Tageszeit",
           "eligible": "Wer kommt infrage",
           "default_assignee": "Feste Zuständigkeit",
           "max_postpone_days": "Max. Aufschub (Tage)",
+          "deadline_days": "Zeit dafür (Tage)",
+          "day_calendar": "Nur an Tagen mit Termin in",
+          "own_duty": "Eigene Pflicht",
           "area": "Bereich",
           "trigger_hint": "Hinweis zum Auslöser",
           "icon": "Symbol",
@@ -171,11 +180,14 @@
         "data_description": {
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
           "duration": "1 Punkt pro angefangene 5 Minuten.",
-          "weekday": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag.",
+          "weekdays": "Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung.",
           "week_parity": "Nur für „alle 2 Wochen“.",
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
+          "deadline_days": "Tage nach dem Fälligkeitstag, bis es als überfällig gilt, z. B. 6 für „bis Sonntag“ bei Montag. 0: am selben Tag.",
+          "day_calendar": "Optional. Die Aufgabe kommt nur an Tagen mit mindestens einem Termin in diesem Kalender, z. B. nur an Arbeitstagen. Ist der Kalender nicht lesbar, gilt jeder Tag.",
+          "own_duty": "Braucht eine feste Zuständigkeit. Zählt nicht zur gemeinsamen Hausarbeit: die Punkte kommen stattdessen auf das Wochenziel dieser Person.",
           "trigger_hint": "Freier Text, z. B. was die Aufgabe auslöst.",
           "icon": "Für die Hausmanager-Karte auf dem Dashboard.",
           "start": "Vorher wird die Aufgabe nie fällig. Monatlich und länger ohne letzte Erledigung: fällig ab diesem Tag.",
@@ -474,9 +486,9 @@
           "name": "Dauer",
           "description": "1 Punkt pro angefangene 5 Minuten."
         },
-        "weekday": {
-          "name": "Wochentag",
-          "description": "Wöchentlich und alle 2 Wochen: fällig an diesem Tag (ohne Angabe Montag). Monatlich und länger: nur an diesem Tag."
+        "weekdays": {
+          "name": "Wochentage",
+          "description": "Liste der Wochentage (mon … sun). Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung."
         },
         "week_parity": {
           "name": "Kalenderwoche",
@@ -497,6 +509,18 @@
         "max_postpone_days": {
           "name": "Max. Aufschub (Tage)",
           "description": "0 heißt: nicht aufschiebbar."
+        },
+        "deadline_days": {
+          "name": "Zeit dafür (Tage)",
+          "description": "Tage nach dem Fälligkeitstag, bis es als überfällig gilt, z. B. 6 für „bis Sonntag“ bei Montag. 0: am selben Tag."
+        },
+        "day_calendar": {
+          "name": "Nur an Tagen mit Termin in",
+          "description": "Kalender-Entität. Optional. Die Aufgabe kommt nur an Tagen mit mindestens einem Termin in diesem Kalender, z. B. nur an Arbeitstagen. Ist der Kalender nicht lesbar, gilt jeder Tag."
+        },
+        "own_duty": {
+          "name": "Eigene Pflicht",
+          "description": "Braucht eine feste Zuständigkeit. Zählt nicht zur gemeinsamen Hausarbeit: die Punkte kommen stattdessen auf das Wochenziel dieser Person."
         },
         "area": {
           "name": "Bereich",

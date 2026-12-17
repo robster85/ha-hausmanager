@@ -407,3 +407,24 @@ def test_own_duties_add_to_the_goal():
     # Aus dem vollen Anteil gerechnet wie aus der Wochenarbeit
     assert m.targets_from_full(32) == m.targets_for(141, 40, 260, 10)
     assert m.targets_from_full(0) == m.NO_TARGETS
+
+
+def test_profile_counters():
+    stats = m.count_done({}, "a", True)
+    stats = m.count_done(stats, "a", False)
+    stats = m.count_done(stats, "b", True)
+    assert stats == {"done": 3, "on_time": 2, "tasks": {"a": 2, "b": 1}, "done_total": 3}
+    stats = m.count_done(stats, "b", True, -1)
+    assert stats == {"done": 2, "on_time": 1, "tasks": {"a": 2}, "done_total": 2}
+    # Nie unter null, auch wenn ein Zurücknehmen aus der letzten Saison kommt
+    assert m.count_done(m.new_stats(5), "c", True, -1) == {"done": 0, "on_time": 0, "tasks": {}, "done_total": 4}
+
+
+def test_week_record_and_streak():
+    score = m.score_week(6, m.targets_from_full(6), 0)
+    record = m.week_record(date(2026, 12, 14), 1, score)
+    assert record == {"week": "2026-12-14", "season": 1, "points": 6, "goal": 5, "full": 6, "reached": True, "stars": 1}
+    missed = {**record, "reached": False}
+    assert m.streak([]) == 0
+    assert m.streak([record, missed, record, record]) == 2
+    assert m.streak([record, record, missed]) == 0

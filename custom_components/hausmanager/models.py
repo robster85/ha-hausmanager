@@ -64,6 +64,9 @@ BONUS_CAP_PERCENT = 50  # pro Woche zählen höchstens so viel Prozent des Woche
 # Eine Saison: so viele Wochen mit Arbeit, danach beginnt die Reihe der Edelsteine neu
 SEASON_WEEKS = 26
 STARS_PER_GEM = 6
+# Fürs Profil: so viele abgeschlossene Wochen bleiben je Person im Verlauf, so viele Aufgaben zeigt die Rangliste
+HISTORY_WEEKS = 52
+TOP_TASKS = 5
 # Aufgaben „bei Bedarf“ gehen mit ihrem Durchschnitt so vieler Tage in die Wochenarbeit ein.
 # Solange weniger als PLAN_MIN_DAYS beobachtet sind, wird durch PLAN_MIN_DAYS geteilt: lieber zu niedrig als zu hoch
 PLAN_HISTORY_DAYS = 28
@@ -112,6 +115,9 @@ class Person:
     load_keywords: list[str] = field(default_factory=list)  # Stichworte im Titel
     load_share: int = 100  # Anteil in Prozent des normalen an solchen Tagen
     prefs: dict[str, str] = field(default_factory=dict)  # Aufgabe → like / neutral / dislike
+    # Fürs Profil: abgeschlossene Wochen (siehe week_record) und Zähler der laufenden Saison (siehe new_stats)
+    history: list[dict] = field(default_factory=list)
+    stats: dict = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict) -> Person:
@@ -195,6 +201,7 @@ class Occurrence:
     pull_prev: dict | None = None
     after: str | None = None  # Folgeaufgabe: der erledigte Termin, aus dem sie entstanden ist
     ready_at: str | None = None  # wartet bis zu diesem Zeitpunkt (ISO); None: bis zum Auslöser
+    on_time: bool | None = None  # erledigt bis zum Ende der Zeit dafür; None: nicht erledigt oder ohne Person
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -329,6 +336,49 @@ def level_for(stars: int) -> int:
 def gems_for(stars: int) -> int:
     """Edelsteine einer Saison: einer je STARS_PER_GEM Sterne, höchstens so viele, wie es Sorten gibt."""
     return min(len(GEMS), max(0, stars) // STARS_PER_GEM)
+
+
+def new_stats(done_total: int = 0) -> dict:
+    """Zähler einer Saison fürs Profil: erledigt, davon pünktlich, je Aufgabe. done_total zählt über alle Saisons."""
+    return {"done": 0, "on_time": 0, "tasks": {}, "done_total": done_total}
+
+
+def count_done(stats: dict, task_id: str, on_time: bool, sign: int = 1) -> dict:
+    """Ein Erledigen zählen (sign 1) oder zurücknehmen (sign -1). Nie unter null."""
+    stats = {**new_stats(), **stats}
+    tasks = dict(stats["tasks"])
+    tasks[task_id] = max(0, tasks.get(task_id, 0) + sign)
+    if not tasks[task_id]:
+        del tasks[task_id]
+    return {
+        "done": max(0, stats["done"] + sign),
+        "on_time": max(0, stats["on_time"] + (sign if on_time else 0)),
+        "tasks": tasks,
+        "done_total": max(0, stats["done_total"] + sign),
+    }
+
+
+def week_record(monday: date, season: int, score: WeekScore) -> dict:
+    """Ein Eintrag im Verlauf einer Person: wie die Woche ab `monday` ausging."""
+    return {
+        "week": monday.isoformat(),
+        "season": season,
+        "points": score.points,
+        "goal": score.goal,
+        "full": score.full,
+        "reached": score.reached,
+        "stars": score.stars,
+    }
+
+
+def streak(history: list[dict]) -> int:
+    """Wochen in Folge mit erreichtem Ziel, von der letzten abgeschlossenen Woche rückwärts."""
+    count = 0
+    for week in reversed(history):
+        if not week.get("reached"):
+            break
+        count += 1
+    return count
 
 
 def gem_name(count: int) -> str | None:

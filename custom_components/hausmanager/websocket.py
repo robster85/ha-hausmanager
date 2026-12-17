@@ -3,8 +3,9 @@
 Die Karte abonniert die Anzeigedaten und bekommt nach jeder Änderung den neuen
 Stand. Abhaken läuft ebenfalls hierüber, damit die Karte die Effekte (Stern,
 Bonusstern, Edelstein, Level) direkt als Antwort bekommt. Die Vorlieben holt
-die Karte nur, wenn die Bewertungsrunde offen ist. Diese Befehle stehen
-jedem angemeldeten Benutzer offen, auch ohne Adminrechte.
+die Karte nur, wenn die Bewertungsrunde offen ist, die Profile nur, solange
+ein Profil offen ist. Im Profil lassen sich Anzeigename und Farbe ändern.
+Diese Befehle stehen jedem angemeldeten Benutzer offen, auch ohne Adminrechte.
 
 Die Pflege-Ansicht (Katalog lesen, Aufgaben anlegen, ändern, löschen) ist nur
 für Admins.
@@ -30,6 +31,8 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_board_subscribe)
     websocket_api.async_register_command(hass, ws_complete)
     websocket_api.async_register_command(hass, ws_preferences)
+    websocket_api.async_register_command(hass, ws_profiles_subscribe)
+    websocket_api.async_register_command(hass, ws_profile_update)
     websocket_api.async_register_command(hass, ws_catalog_subscribe)
     websocket_api.async_register_command(hass, ws_task_save)
     websocket_api.async_register_command(hass, ws_task_remove)
@@ -97,6 +100,50 @@ def ws_preferences(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
         return
     connection.send_result(msg["id"], {"persons": manager.preferences()})
+
+
+def _profiles(hass: HomeAssistant) -> dict[str, Any]:
+    manager = _loaded_manager(hass)
+    return manager.profiles() if manager else {"loaded": False}
+
+
+@websocket_api.websocket_command({vol.Required("type"): "hausmanager/profiles/subscribe"})
+@callback
+def ws_profiles_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Profile aller Personen jetzt und nach jeder Änderung."""
+
+    @callback
+    def send() -> None:
+        connection.send_message(websocket_api.event_message(msg["id"], _profiles(hass)))
+
+    connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_BOARD, send)
+    connection.send_result(msg["id"])
+    send()
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hausmanager/profile/update",
+        vol.Required("person_id"): str,
+        vol.Optional("name"): vol.All(str, vol.Length(min=1, max=40)),
+        vol.Optional("color"): vol.Match(r"^#[0-9a-fA-F]{6}$"),
+    }
+)
+@websocket_api.async_response
+async def ws_profile_update(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Anzeigename und Farbe ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        person = await manager.async_update_profile(msg["person_id"], msg.get("name"), msg.get("color"))
+    except HausmanagerError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], {"person_id": person.id, "name": person.name, "color": person.color})
 
 
 # --------------------------------------------------------------- Pflege (nur Admins)

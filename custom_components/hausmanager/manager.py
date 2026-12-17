@@ -37,6 +37,7 @@ from .const import (
 from .models import (
     DAILY,
     DONE,
+    HISTORY_WEEKS,
     MAX_BUFFER,
     NO_TARGETS,
     ON_DEMAND,
@@ -47,6 +48,7 @@ from .models import (
     PREFERENCES,
     SEASON_WEEKS,
     SKIPPED,
+    TOP_TASKS,
     WAITING,
     Occurrence,
     Person,
@@ -56,19 +58,23 @@ from .models import (
     can_postpone,
     check_person,
     check_task,
+    count_done,
     gem_name,
     gems_for,
     is_busy,
     is_due,
     level_for,
     matches_keyword,
+    new_stats,
     pick_assignee,
     planned_points,
     preference_factors,
     round_half_up,
     score_week,
+    streak,
     targets_for,
     targets_from_full,
+    week_record,
     weekday_list,
     window_for,
 )
@@ -203,6 +209,7 @@ class HausmanagerManager:
         self.season = int(score.get("season") or 1)
         self.season_week = int(score.get("season_week") or 0)
         self.plan = dict(score.get("plan") or {})
+        self._backfill_stats()
         self._entity_signature = self.entity_signature()
 
     def _fill_last_generated(self) -> None:
@@ -211,6 +218,25 @@ class HausmanagerManager:
             if task.last_generated is None:
                 dues = [o.due for o in self.occurrences.values() if o.task_id == task.id]
                 task.last_generated = max(dues) if dues else None
+
+    def _backfill_stats(self) -> None:
+        """Daten bis 0.9: Profilzähler einmalig aus den gespeicherten Terminen seit Zählbeginn."""
+        for person in self.persons.values():
+            if person.stats:
+                continue
+            stats = new_stats()
+            for occ in self.occurrences.values():
+                if occ.status != DONE or occ.done_by != person.id or (occ.done_at or "")[:10] < self.tracking_start:
+                    continue
+                occ.on_time = self._on_time(occ)
+                stats = count_done(stats, occ.task_id, occ.on_time)
+            person.stats = stats
+
+    def _on_time(self, occ: Occurrence) -> bool:
+        """Erledigt bis zum Ende der Zeit dafür (Fälligkeit plus „Zeit dafür“)."""
+        task = self.tasks.get(occ.task_id)
+        last = date.fromisoformat(occ.due) + timedelta(days=task.deadline_days if task else 0)
+        return (occ.done_at or "")[:10] <= last.isoformat()
 
     async def async_save(self) -> None:
         await self._store.async_save(self.export())
@@ -770,6 +796,75 @@ class HausmanagerManager:
             "areas": areas,
         }
 
+    # ------------------------------------------------------------------ Profile
+
+    def profiles(self) -> dict[str, Any]:
+        """Für das Profil auf der Karte: Stand, Verlauf der Saison und Zähler je Person.
+
+        Wie die Anzeigedaten für alle Benutzer: nie Anteile, Kalender, Puffer, Stichworte oder einzelne Vorlieben.
+        """
+        persons = []
+        for person in self.persons.values():
+            standing = self.standing(person.id)
+            history = [week for week in person.history if week.get("season") == self.season]
+            stats = {**new_stats(), **person.stats}
+            top = sorted(
+                ((task_id, n) for task_id, n in stats["tasks"].items() if task_id in self.tasks and n > 0),
+                key=lambda x: (-x[1], self.tasks[x[0]].name.casefold()),
+            )[:TOP_TASKS]
+            rateable = {task.id for task in self.rateable(person.id)}
+            state = self.hass.states.get(person.person_entity) if person.person_entity else None
+            persons.append(
+                {
+                    "id": person.id,
+                    "name": person.name,
+                    "color": person.color,
+                    "child": person.child,
+                    "person_entity": person.person_entity,
+                    "picture": state.attributes.get("entity_picture") if state else None,
+                    "points": person.points,
+                    **standing,
+                    "history": [
+                        {key: week.get(key) for key in ("week", "points", "goal", "full", "reached", "stars")}
+                        for week in history
+                    ],
+                    "streak": streak(person.history),
+                    "done": stats["done"],
+                    "on_time": stats["on_time"],
+                    "done_total": stats["done_total"],
+                    "top": [
+                        {"task_id": tid, "name": self.tasks[tid].name, "icon": self.tasks[tid].icon, "count": n}
+                        for tid, n in top
+                    ],
+                    "prefs_rated": len(rateable & set(person.prefs)),
+                    "prefs_total": len(rateable),
+                }
+            )
+        return {
+            "loaded": True,
+            "today": self.today().isoformat(),
+            "week": monday_of(self.today()).isoformat(),
+            "season": self.season,
+            "season_week": min(self.season_week + 1, SEASON_WEEKS),
+            "season_weeks": SEASON_WEEKS,
+            "persons": persons,
+        }
+
+    async def async_update_profile(self, person_id: str, name: str | None = None, color: str | None = None) -> Person:
+        """Was jede Person im Profil selbst ändern darf: Anzeigename und Farbe."""
+        self._check_person(person_id)
+        data: dict[str, Any] = {"id": person_id}
+        if name is not None:
+            name = name.strip()
+            if not name:
+                raise HausmanagerError("Der Name darf nicht leer sein")
+            data["name"] = name
+        if color is not None:
+            data["color"] = color
+        person, _ = self._upsert_person(data)
+        await self._commit()
+        return person
+
     # --------------------------------------------------------------- Vorlieben
 
     def rateable(self, person_id: str) -> list[Task]:
@@ -1069,6 +1164,10 @@ class HausmanagerManager:
             # Von der Familienliste aus erledigt: wandert mit den Punkten zur Person
             occ.assignee = person_id
             occ.from_family = True
+        if person_id:
+            occ.on_time = self._on_time(occ)
+            person = self.persons[person_id]
+            person.stats = count_done(person.stats, task.id, occ.on_time)
 
         event: dict[str, Any] = {
             "occurrence_id": occ.id,
@@ -1145,6 +1244,8 @@ class HausmanagerManager:
         person = self.persons.get(occ.done_by) if occ.done_by else None
         if person:
             person.points = max(0, person.points - occ.points)
+            person.stats = count_done(person.stats, occ.task_id, bool(occ.on_time), -1)
+        occ.on_time = None
         if occ.from_family:
             occ.assignee = None
             occ.from_family = False
@@ -1426,6 +1527,7 @@ class HausmanagerManager:
             person.stars += score.stars
             person.season_stars += score.stars
             person.pot = score.pot
+            person.history = [*person.history, week_record(monday, self.season, score)][-HISTORY_WEEKS:]
         self.season_week += 1
         if self.season_week >= SEASON_WEEKS:
             # Saison vorbei: Edelsteine in die Schatzkiste, die Reihe beginnt neu
@@ -1433,6 +1535,7 @@ class HausmanagerManager:
                 person.treasure = [*person.treasure, gems_for(person.season_stars)]
                 person.season_stars = 0
                 person.pot = 0
+                person.stats = new_stats(person.stats.get("done_total", 0))
             self.season += 1
             self.season_week = 0
 

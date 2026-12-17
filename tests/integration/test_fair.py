@@ -156,6 +156,9 @@ async def test_share_follows_the_age_of_a_child(hass: HomeAssistant, freezer: Fr
 
     # Mit Geburtstag gilt die Alterstabelle (Anteil von Hand wird dann nicht genutzt), ohne der eigene Anteil
     assert [manager.share_of(p[pid], today) for pid in ("alex", "kim", "jo", "sam")] == [100, 40, 20, 30]
+    board = manager.board()
+    assert board["age_rule"] is True
+    assert "2014" not in str(board)  # Geburtstage bleiben im Backend
     total = manager.plan["total"]
     assert total == 24
     assert manager.plan["targets"]["kim"] == list(astuple(targets_for(total, 40, 190)))

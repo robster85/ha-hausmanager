@@ -136,6 +136,7 @@ async def test_board_subscription(hass: HomeAssistant, hass_ws_client: Any, free
     )
     assert board["auto_assign"] is False  # Automatik ist anfangs aus
     assert board["own_duties"] is False
+    assert board["age_rule"] is False
     # Nur Anzeigedaten: nie Anteile, Kalender, Puffer oder Stichworte
     assert [p["id"] for p in board["persons"]] == ["alex", "kim"]
     assert all(set(p) == PERSON_KEYS for p in board["persons"])
@@ -313,13 +314,13 @@ async def test_card_is_served(hass: HomeAssistant, hass_client_no_auth: Any, fre
     hass.data[DATA_EXTRA_MODULE_URL] = set()  # steht sonst im Frontend, das hier fehlt
     await _setup(hass, freezer)
 
-    assert hass.data[DATA_EXTRA_MODULE_URL] == {"/hausmanager_static/hausmanager-card.js?v=0.10.0"}
+    assert hass.data[DATA_EXTRA_MODULE_URL] == {"/hausmanager_static/hausmanager-card.js?v=0.11.0"}
     client = await hass_client_no_auth()  # ohne Anmeldung, wie jede Datei des Frontends
     response = await client.get("/hausmanager_static/hausmanager-card.js")
     assert response.status == 200
     text = await response.text()
     assert 'customElements.define("hausmanager-card"' in text
-    assert 'const CARD_VERSION = "0.10.0"' in text
+    assert 'const CARD_VERSION = "0.11.0"' in text
 
 
 async def test_card_needs_no_frontend(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

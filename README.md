@@ -22,9 +22,9 @@ Unter *Hausmanager → Konfigurieren*:
 
 | Menüpunkt | Inhalt |
 |---|---|
-| Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
-| Einstellungen | Automatisch zuteilen (ab Werk aus) |
+| Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil. Bei Kindern optional Geburtstag (dann gilt die Alterstabelle) und ein Zu- oder Abschlag. Punkte anzeigen ja/nein |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
+| Einstellungen | Automatisch zuteilen (ab Werk aus), Anteil nach Alter (Tabelle), gemeinsame Erlebnisse für den Familienstern |
 
 Aufgaben lassen sich bequemer in der Pflege-Ansicht der Karte anlegen und ändern (siehe unten). Personen, Anteile und Kalender gibt es nur hier.
 
@@ -66,19 +66,21 @@ show_on_demand: true   # optional, Kacheln für „bei Bedarf“
 pflege: true           # optional, Knopf „Pflege“ für Admins
 ```
 
-Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, Wochenziel und Bonustopf, unten die Aufgaben „bei Bedarf“ (ohne Folgeaufgaben, die kommen von selbst). Die Texte der Karte sind deutsch.
+Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breite. Sie zeigt oben „Für alle“ mit dem Familienstern, darunter eine Spalte pro Person mit Sternen, Level, Edelstein, einem Ring um das Bild für das Wochenziel und dem Bonustopf, unten die Aufgaben „bei Bedarf“ (ohne Folgeaufgaben, die kommen von selbst). Wochenziel und Bonustopf stehen in Prozent vom eigenen Ziel, nicht in Punkten: 100 % sind für alle gleich viel wert. Die Texte der Karte sind deutsch.
 
-- **Kreis antippen:** abhaken, mit Konfetti, Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
+- **Kreis antippen:** abhaken, mit Konfetti, einem Danke (dem Danke-Satz der Aufgabe oder „… erledigt, danke!“), bei Übernommenem „für … übernommen“, dazu Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
+- **Familienstern:** Ring in „Für alle“, wie viel der Wochenarbeit alle zusammen geschafft haben. Wer als Nächstes ein gemeinsames Erlebnis aussucht, steht darunter; nach einer geschafften Woche auch die Erlebnisse zur Wahl.
+- **Punkte ausblenden:** Wer im Profil „Punkte anzeigen“ ausschaltet, sieht in der eigenen Spalte keinen Ring, keine Sterne und keine Punkte mehr, und nach dem Abhaken nur das Danke. Gezählt wird weiter.
 - **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
 - **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.
 - **Als Nächstes:** Folgeaufgaben, die noch warten, mit Uhrzeit, ab der sie von selbst kommen. Antippen und eine Person wählen (oder automatisch verteilen) macht sie gleich fällig. Nach dem Abhaken nennt der Hinweis, was danach kommt.
-- **Profil** (für alle, auch über Bild und Namen einer Spalte): Level, die laufende Woche mit Ziel und Bonustopf, die Saison mit ihren Edelsteinen, Erfolge (Ziel so viele Wochen in Folge geschafft, Wochen mit Stern, erledigte Aufgaben, davon pünktlich), Schatzkiste, ein Balkendiagramm „Punkte pro Woche“ mit Wochenziel und die am häufigsten erledigten Aufgaben der Saison. Unter „Profil verwalten“ lassen sich Anzeigename und Farbe ändern; das Bild kommt aus der verknüpften Person in Home Assistant. Ohne Auswahl öffnet „Profil“ die Person des angemeldeten Benutzers.
+- **Profil** (für alle, auch über Bild und Namen einer Spalte): Level, die laufende Woche mit Ziel und Bonustopf, die Saison mit ihren Edelsteinen, Erfolge (Ziel so viele Wochen in Folge geschafft, Wochen mit Stern, erledigte Aufgaben, davon pünktlich), Schatzkiste, ein Balkendiagramm „Punkte pro Woche“ mit Wochenziel und die am häufigsten erledigten Aufgaben der Saison. Dazu zählt, wie oft jemand eine Aufgabe für eine andere Person übernommen hat. Unter „Profil verwalten“ lassen sich Anzeigename, Farbe und „Punkte anzeigen“ ändern; das Bild kommt aus der verknüpften Person in Home Assistant. Ohne Auswahl öffnet „Profil“ die Person des angemeldeten Benutzers.
 - **Vorlieben:** eine Bewertungsrunde pro Person, Aufgabe für Aufgabe mit „mag ich“, „egal“ oder „lieber nicht“, danach eine Liste zum Ändern.
 - **Länger offen:** Ab 3 Tagen bekommt eine Aufgabe eine Sanduhr, und oben steht, wie viele schon länger warten, ohne Namen.
 - **Rückgängig:** jede Aktion lässt sich ein paar Sekunden lang im Hinweis unten zurücknehmen.
-- **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Edelsteine und Level mit den aktuellen Zielen.
-- **Pflege** (nur für Admins): alle Aufgaben in Reitern nach Rhythmus (täglich, wöchentlich, alle 2 Wochen, monatlich und seltener, bei Bedarf) oder nach Person (eigene Pflichten, immer diese Person, teilt sich mit anderen, für alle), jeweils mit Anzahl. In einem Reiter stehen die Aufgaben nach Kategorie gruppiert mit den Minuten pro Woche, Pausiertes zugeklappt am Ende. Jede Zeile zeigt wann, wie lange und wer, dazu Zeichen für eigene Pflicht, Kalender, Zeit dafür und Folgeschritt, und einen Schalter zum Pausieren. Die Suche geht über alle Reiter. Das Formular fasst die Aufgabe oben in einem Satz zusammen und nennt den nächsten Termin nach Plan. Darunter stehen Rhythmus, Tage, Tageszeit, Dauer und wer es macht (alle, ein Teil der Familie oder genau eine Person, dann fest). Unter „Mehr Einstellungen“: Kategorie, Bereich, Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, erstmals fällig ab, eigene Pflicht, Folgeschritte mit Wartezeit, Notiz, aktiv. Steht eine Aufgabe nach dem Speichern woanders, sagt die Karte es vorher. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
+- **Punkte-Regeln:** erklärt Wochenziel, Bonustopf, Familienstern, Edelsteine und Level, ohne Punktzahlen einzelner Personen.
+- **Pflege** (nur für Admins): alle Aufgaben in Reitern nach Rhythmus (täglich, wöchentlich, alle 2 Wochen, monatlich und seltener, bei Bedarf) oder nach Person (eigene Pflichten, immer diese Person, teilt sich mit anderen, für alle), jeweils mit Anzahl. In einem Reiter stehen die Aufgaben nach Kategorie gruppiert mit den Minuten pro Woche, Pausiertes zugeklappt am Ende. Jede Zeile zeigt wann, wie lange und wer, dazu Zeichen für eigene Pflicht, halbe oder keine Punkte, Kalender, Zeit dafür und Folgeschritt, und einen Schalter zum Pausieren. Die Suche geht über alle Reiter. Das Formular fasst die Aufgabe oben in einem Satz zusammen und nennt den nächsten Termin nach Plan. Darunter stehen Rhythmus, Tage, Tageszeit, Dauer und wer es macht (alle, ein Teil der Familie oder genau eine Person, dann fest). Unter „Mehr Einstellungen“: Kategorie, Bereich, Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, erstmals fällig ab, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Folgeschritte mit Wartezeit, Notiz, aktiv. Steht eine Aufgabe nach dem Speichern woanders, sagt die Karte es vorher. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
 
 Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne Angabe ein Besen. Die Karte bekommt nur Anzeigedaten: Anteile, Kalender und Stichworte für besondere Tage bleiben in der Integration.
 
@@ -172,13 +174,17 @@ Anteile, Kalender und Stichworte erscheinen in keiner Entität und in keinem Att
 
 Belohnt wird, wer seinen Teil schafft, nicht wer am meisten macht. Alle Ziele hängen am eigenen Anteil, deshalb haben Kinder mit kleinem Anteil dieselbe Chance auf Sterne und Edelsteine.
 
-- **Punkte:** 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1. Punkte sind nur Spielwährung.
+- **Punkte:** 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1. Punkte sind nur Spielwährung. Pro Aufgabe lässt sich das Gewicht einstellen: *voll*, *halb* (zählt wie die halbe Dauer) oder *keine* (bleibt als Aufgabe mit Haken, gibt keine Punkte und zählt nicht ins Wochenziel). So bleiben z. B. Erinnerungen auf der Karte, ohne das Ziel zu verschieben.
+- **Anteil nach Alter:** Hat ein Kind einen Geburtstag eingetragen, kommt sein Anteil aus einer Tabelle, die für alle Kinder gleich gilt (ab Werk 6:20, 8:25, 10:30, 12:40, 14:50, 16:60, also z. B. 25 % ab 8 Jahren; jünger als die erste Stufe gilt die erste). Der Anteil steigt am Geburtstag von selbst, mitten in der Woche zählt der Durchschnitt der Tage. Ein Zu- oder Abschlag (−50 bis +50) passt ihn je Kind an, z. B. −5 bei langen Wegen. Die Tabelle steht unter *Konfigurieren → Einstellungen*. Ohne Geburtstag gilt der Anteil von Hand.
 - **Wochenarbeit:** Zu Wochenbeginn rechnet die Integration aus, wie viele Punkte in der Woche anfallen: alle Aufgaben mit festem Rhythmus plus der Tagesdurchschnitt der Aufgaben „bei Bedarf“ aus den letzten 4 Wochen.
 - **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet, plus die eigenen Pflichten der Person. Der Anteil an der Wochenarbeit steht dann für die ganze Woche fest.
 - **Eigene Pflicht:** eine Aufgabe mit fester Zuständigkeit, die nur diese Person betrifft. Sie zählt nicht zur Wochenarbeit aller, sondern kommt mit ihren Punkten nur auf den vollen Anteil dieser Person. Die Automatik rechnet sie bei der Verteilung der übrigen Aufgaben nicht an. Eigene Pflichten rechnet die Integration laufend: Bis heute zählen die Termine, die es tatsächlich gab (Übersprungenes nicht), ab morgen der Plan. Kommt eine eigene Pflicht unter der Woche dazu, zählt sie also erst ab ihrem ersten Tag.
 - **Wochenziel:** 90 % des vollen Anteils. Erreicht gibt es einen Stern, einmal pro Woche.
 - **Bonustopf:** Punkte über dem vollen Anteil, pro Woche höchstens ein halbes Wochenziel. Liegt ein ganzes Wochenziel im Topf, gibt es einen Bonusstern, der Rest bleibt drin.
 - **Saison:** 26 Wochen. Wochen ohne fällige Aufgaben zählen nicht mit. Alle 6 Sterne der Saison gibt es einen Edelstein: Rubin, Saphir, Smaragd, Amethyst, Topas, Diamant. Wer jede Woche sein Ziel schafft, hat am Ende den Amethyst, Topas und Diamant gibt es nur mit Bonussternen. Zum Saisonende wandern die Edelsteine in die Schatzkiste (`treasure`), dann beginnt die Reihe neu.
+- **Familienstern:** Liegen die Wochenpunkte aller zusammen mindestens bei der Summe ihrer Wochenziele, gibt es beim Wochenabschluss einen Stern für die Familie. Wer wie viel beigetragen hat, spielt keine Rolle. Die Kinder (ohne Kinder alle) suchen dann reihum ein gemeinsames Erlebnis aus; die Liste der Erlebnisse steht unter *Konfigurieren → Einstellungen*. Familiensterne zählen je Saison.
+- **Übernommen:** Hakt jemand einen Termin ab, der einer anderen Person zugeteilt war, zählt das im Profil als „für andere übernommen“. Was von der Familienliste kommt, zählt nicht.
+- **Neue Saison:** `hausmanager.new_season` beendet die laufende Saison sofort (Edelsteine in die Schatzkiste, Sterne der Saison, Bonustopf und Familiensterne auf 0), z. B. für einen Neustart mit geänderten Regeln. Level und Sterne insgesamt bleiben.
 - **Level:** zählt alle Sterne, auch über Saisons hinweg. Jedes Level braucht einen Stern mehr als das vorige: Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9, 5 bei 14 …
 - Es wird nie etwas abgezogen. Gezählt wird ab dem ersten Start dieser Version, die erste Woche ab diesem Tag.
 - **Profil-Zähler:** Jede abgeschlossene Woche kommt mit Punkten, Ziel und Stern in den Verlauf der Person (bis zu 52 Wochen). Erledigte Aufgaben zählen je Saison mit, ebenso, wie viele davon pünktlich waren (am Fälligkeitstag oder innerhalb der Zeit dafür), und je Aufgabe. Zum Saisonende beginnen diese Zähler neu, die Summe über alle Saisons bleibt. Beim ersten Start füllt die Integration die Zähler aus den gespeicherten Terminen.
@@ -204,6 +210,7 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.set_task` / `remove_task` | Aufgabe anlegen, ändern oder entfernen. Beim Entfernen fallen offene und wartende Termine weg, Erledigtes bleibt für die Wochenpunkte |
 | `hausmanager.import_data` | Viele Personen und Aufgaben anlegen oder ändern, alles oder nichts |
 | `hausmanager.export_data` | Alle Daten als Antwort ausgeben |
+| `hausmanager.new_season` | Die laufende Saison jetzt beenden (nur Admins) |
 
 `set_person` und `set_task` ändern einen bestehenden Eintrag, wenn `person_id` bzw. `task_id` angegeben ist oder der Name schon existiert. Sonst legen sie einen neuen an.
 
@@ -221,7 +228,8 @@ data:
     - name: Kim
       child: true
       color: "#ff9800"
-      share: 40
+      birthday: "2016-05-03"
+      share_offset: -5
       calendars: [calendar.kim]
       buffer: 30
   tasks:
@@ -246,15 +254,20 @@ data:
       weekdays: [mon, tue, wed, thu, fri]
       default_assignee: kim
       own_duty: true
+      point_weight: none
       deadline_days: 1
       day_calendar: calendar.beispiel
+    - name: Beispiel Danke
+      rhythm: weekly
+      duration: 20
+      thanks: Danke, jetzt ist alles wieder frei!
 ```
 
 ## Events
 
 | Event | Daten |
 |---|---|
-| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `full` (voller Anteil), `capped` / `was_capped` (Bonus dieser Woche jetzt / vorher schon voll), `gained` (neue Sterne), `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
+| `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `helped_for` (für wen übernommen, sonst leer), `thanks` (Danke-Satz der Aufgabe), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `full` (voller Anteil), `capped` / `was_capped` (Bonus dieser Woche jetzt / vorher schon voll), `gained` (neue Sterne), `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
 | `hausmanager_task_undone` | `occurrence_id`, `task_id` |
 | `hausmanager_task_released` | `occurrence_id`, `task_id`, `task`, `person`: eine Folgeaufgabe ist fällig geworden, z. B. für eine Nachricht an die Person |
 
@@ -262,7 +275,7 @@ data:
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe. `hausmanager/profiles/subscribe` schickt fürs Profil je Person den Stand, den Verlauf der Saison (Punkte, Ziel und Stern je abgeschlossener Woche), die Zähler und die am häufigsten erledigten Aufgaben, `hausmanager/profile/update` (`person_id`, `name`, `color`) ändert Anzeigename und Farbe. Anteile, Kalender und Stichworte gibt es dort nicht.
+Für die Karte gibt es Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe. `hausmanager/profiles/subscribe` schickt fürs Profil je Person den Stand, den Verlauf der Saison (Punkte, Ziel und Stern je abgeschlossener Woche), die Zähler und die am häufigsten erledigten Aufgaben, `hausmanager/profile/update` (`person_id`, `name`, `color`, `show_points`) ändert Anzeigename, Farbe und ob Punkte angezeigt werden. Das Board enthält außerdem `family` (Familienstern: Punkte und Ziel aller zusammen, Prozent, Sterne, wer als Nächstes aussucht, die letzte Woche, die Erlebnisse), `age_rule` (ob die Alterstabelle gilt) und je Person `week_percent` und `show_points`. Geburtstage und Anteile stehen nicht darin. Anteile, Kalender und Stichworte gibt es dort nicht.
 
 Die Pflege-Ansicht nutzt drei Befehle nur für Admins: `hausmanager/catalog/subscribe` schickt alle Aufgaben mit ihren Einstellungen (dazu Personen nur mit Name und Farbe sowie die Bereiche), `hausmanager/task/save` legt eine Aufgabe an (ohne `task_id`, die ID entsteht aus dem Namen und überschreibt nie eine vorhandene) oder ändert sie (mit `task_id`, auch nur einzelne Felder), `hausmanager/task/remove` löscht sie.
 

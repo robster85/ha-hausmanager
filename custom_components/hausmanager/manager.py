@@ -484,6 +484,8 @@ class HausmanagerManager:
             "waiting": waiting,
             # Für die Punkte-Regeln: ob es eigene Pflichten gibt (welche, steht nicht drin)
             "own_duties": any(task.own_duty and task.active for task in self.tasks.values()),
+            # Nur ob die Alterstabelle gilt, nie Geburtstage oder Anteile
+            "age_rule": any(p.child and p.birthday for p in self.persons.values()),
         }
 
     def _board_item(self, occ: Occurrence, today: date) -> dict[str, Any]:

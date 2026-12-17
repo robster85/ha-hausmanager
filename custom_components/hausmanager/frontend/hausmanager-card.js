@@ -1,21 +1,22 @@
 /*
  * Hausmanager-Karte: das Heute-Brett für Home Assistant.
  *
- * Oben „Für alle“, darunter eine Spalte pro Person mit Wochenziel und Bonustopf,
- * unten die Kacheln für Aufgaben „bei Bedarf“. Antippen öffnet die Aktionen,
+ * Oben „Für alle“ mit dem Familienstern, darunter eine Spalte pro Person mit
+ * Wochenziel (Ring in Prozent) und Bonustopf, unten die Kacheln für Aufgaben
+ * „bei Bedarf“. Wer Punkte ausblendet, sieht nur Aufgaben und ein Danke. Antippen öffnet die Aktionen,
  * der Kreis hakt ab, gedrückt halten und ziehen gibt eine Aufgabe ab.
  * „Morgen“ und „Übermorgen“ zeigen eine Vorschau, aus der man Aufgaben auf
  * heute vorziehen kann. „Vorlieben“ öffnet eine Bewertungsrunde: mag ich,
  * egal oder lieber nicht, Aufgabe für Aufgabe. „Profil“ (auch über Bild oder
- * Namen einer Person) zeigt Erfolge, Edelsteine und Punkte pro Woche; Name und
- * Farbe lassen sich dort ändern. „Pflege“ (nur für Admins) öffnet alle Aufgaben,
+ * Namen einer Person) zeigt Erfolge, Edelsteine und Punkte pro Woche; Name,
+ * Farbe und „Punkte anzeigen“ lassen sich dort ändern. „Pflege“ (nur für Admins) öffnet alle Aufgaben,
  * in Reitern nach Rhythmus oder nach Person, zum Anlegen, Ändern und Pausieren.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.10.0";
+const CARD_VERSION = "0.11.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -131,7 +132,7 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; font-size: 13px; color: var(--muted); }
 .stars { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: var(--ink); }
 .gemtag { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--text); }
-.float { position: absolute; left: 46px; top: -10px; font-size: 16px; font-weight: 700; color: var(--ink);
+.float { position: absolute; left: 56px; top: -10px; font-size: 16px; font-weight: 700; color: var(--ink);
   pointer-events: none; animation: hmFloat 1.2s ease-out forwards; }
 .week { display: flex; flex-direction: column; gap: 5px; }
 .week .bar { flex: none; }
@@ -141,6 +142,18 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .bump { animation: hmBump .6s ease-out; }
 .bonus-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
 .thin { height: 5px; }
+.ring-av { position: relative; width: 50px; height: 50px; flex: none; display: flex; align-items: center; justify-content: center; }
+.ring-av .ring-svg { position: absolute; inset: 0; }
+.ring-av .avatar { width: 38px; height: 38px; font-size: 16px; }
+.ring-av.sm { width: 44px; height: 44px; }
+.famstar { display: inline-flex; align-items: center; gap: 8px; padding: 2px 6px 2px 2px; margin: -2px -6px -2px 0; border-radius: 14px; flex: none; }
+.famstar-in { display: flex; color: var(--ink); }
+.famstar-text { display: flex; flex-direction: column; line-height: 1.15; font-size: 12px; color: var(--muted); text-align: left; }
+.famstar-text b { font-size: 15px; font-weight: 700; color: var(--ink); }
+@container board (max-width: 560px) { .fam-head { flex-wrap: wrap; } .fam-head .famstar { flex: 1 1 100%; margin: 0; } }
+.fam-note { font-size: 13px; color: var(--muted); margin-top: -4px; }
+.fam-note.won { display: flex; align-items: center; gap: 8px; margin-top: 0; padding: 8px 12px; border-radius: 12px; background: var(--tint);
+  color: var(--ink); font-weight: 600; line-height: 1.35; }
 
 .fam-items { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .fam-items .chip { flex: 1 1 260px; max-width: 380px; }
@@ -581,6 +594,23 @@ const laneStyle = (c) => `--color:${c.color};--tint:${c.tint};--ink:${c.ink}`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const clock = (iso) => (iso && iso.length >= 16 ? iso.slice(11, 16) : "");
 const pct = (value, total) => (total > 0 ? Math.max(0, Math.min(100, Math.round((value / total) * 100))) : 0) + "%";
+// Prozent ohne Deckel (über 100 möglich), für Texte
+const percentOf = (value, total) => (total > 0 ? Math.round((value / total) * 100) : 0);
+const ptsText = (n) => (n > 0 ? plural(n, "Punkt", "Punkte") : "ohne Punkte");
+
+// Fortschrittsring: voller Kreis bei 100 %, darüber bleibt er voll
+function ring(percent, { size = 48, stroke = 4, color = "var(--color)", track = "var(--track)" } = {}) {
+  const c = size / 2;
+  const r = (size - stroke) / 2;
+  const len = 2 * Math.PI * r;
+  const done = Math.max(0, Math.min(100, percent || 0)) / 100;
+  const arc = done > 0
+    ? `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
+        stroke-dasharray="${(len * done).toFixed(2)} ${len.toFixed(2)}" transform="rotate(-90 ${c} ${c})"/>`
+    : "";
+  return `<svg class="ring-svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arc}</svg>`;
+}
 
 function reducedMotion() {
   return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -618,6 +648,9 @@ const PF_RHYTHMS = [["daily", "Täglich"], ["weekly", "Wöchentlich"], ["biweekl
 const PF_MONTHLY = [["monthly", "Jeden Monat"], ["quarterly", "Alle 3 Monate"], ["half_yearly", "Alle 6 Monate"], ["yearly", "Einmal im Jahr"]];
 const MONTHS_SHORT = { monthly: "monatlich", quarterly: "alle 3 Mon.", half_yearly: "alle 6 Mon.", yearly: "jährlich" };
 const STARS_PER_GEM = 6;
+const WEIGHTS = [["full", "Voll"], ["half", "Halb"], ["none", "Keine"]];
+const WEIGHT_FACTOR = { full: 1, half: 0.5, none: 0 };
+const MAX_THANKS = 120;
 const MAX_WAIT = 7 * 24 * 60;
 const MAX_DURATION = 1440;
 const MAX_POSTPONE = 365;
@@ -645,6 +678,10 @@ Object.assign(GLYPHS, {
   person: "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM5 21a7 7 0 0 1 14 0",
   arrow: "M4 12h13M13 7l5 5-5 5",
   chevron: "M9 6l6 6-6 6",
+  starOff: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9zM3.5 3.5l17 17",
+  starHalf: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9zM12 3v14",
+  heart: "M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z",
+  eyeOff: "M3.5 3.5l17 17M10.6 6.1A9.5 9.5 0 0 1 12 6c5 0 8.5 4.2 9.5 6a13 13 0 0 1-2.9 3.5M6.7 7.6A13 13 0 0 0 2.5 12c1 1.8 4.5 6 9.5 6a9.4 9.4 0 0 0 4.4-1.1M9.9 9.9a3 3 0 0 0 4.2 4.2",
 });
 
 // Tage als JJJJ-MM-TT, gerechnet in UTC, damit die Zeitzone des Geräts keine Rolle spielt
@@ -725,6 +762,11 @@ function span(minutes) {
 
 const waitText = (w) => (w === null || w === undefined ? "auf Auslöser" : w === 0 ? "sofort" : `nach ${span(w)}`);
 const pointsOf = (minutes) => Math.ceil(minutes / 5);
+// Wie im Backend: halb zählt die halbe Dauer, keine gar nicht
+const weightedPoints = (minutes, weight = "full") => {
+  const f = WEIGHT_FACTOR[weight] ?? 1;
+  return f > 0 ? pointsOf(Math.ceil(minutes * f)) : 0;
+};
 // Minuten pro Woche, gerundet: „35 min“ oder „1:05 h“
 function hm(minutes) {
   const m = Math.round(minutes);
@@ -878,6 +920,8 @@ class PflegeView {
       then_wait: then.length ? (d.then_wait ?? null) : 0,
       area: d.area || null,
       trigger_hint: String(d.trigger_hint || "").trim() || null,
+      point_weight: d.point_weight || "full",
+      thanks: String(d.thanks || "").trim() || null,
       active: !!d.active,
     };
   }
@@ -889,6 +933,7 @@ class PflegeView {
     if (!isInt(p.deadline_days, 0, MAX_DEADLINE)) return `„Zeit dafür“ geht zwischen 0 und ${MAX_DEADLINE} Tagen.`;
     if (p.then_wait !== null && !isInt(p.then_wait, 0, MAX_WAIT)) return "Die Wartezeit darf höchstens 7 Tage sein.";
     if (p.icon && !ICON_FORMAT.test(p.icon)) return "Das Symbol schreibt man z. B. so: mdi:broom";
+    if (p.thanks && p.thanks.length > MAX_THANKS) return `Der Danke-Satz darf höchstens ${MAX_THANKS} Zeichen haben.`;
     return "";
   }
 
@@ -1105,6 +1150,8 @@ class PflegeView {
     const sel = st.sel === t.id && !st.create;
     const marks = [];
     if (t.own_duty) marks.push([GLYPHS.person, "Eigene Pflicht"]);
+    if (t.point_weight === "none") marks.push([GLYPHS.starOff, "Ohne Punkte"]);
+    else if (t.point_weight === "half") marks.push([GLYPHS.starHalf, "Halbe Punkte"]);
     if (t.day_calendar) marks.push([GLYPHS.calendar, "Nur an Tagen mit Termin"]);
     if (t.deadline_days) marks.push([GLYPHS.clock, `${plural(t.deadline_days, "Tag", "Tage")} Zeit dafür`]);
     if (t.then.length) marks.push([GLYPHS.arrow, `Danach: ${t.then.map((id) => (this._task(id) || { name: id }).name).join(", ")}`]);
@@ -1252,7 +1299,7 @@ class PflegeView {
       "Minuten",
       "5 Minuten weniger",
       "5 Minuten mehr",
-      `<span class="sub" data-pf-points>${this._pointsText(p.duration)}</span>`
+      `<span class="sub" data-pf-points>${this._pointsText(p.duration, p.point_weight)}</span>`
     )}</div>`;
     const who = this._who(d);
     const persons = this._persons();
@@ -1332,6 +1379,19 @@ class PflegeView {
         ? `<div class="pf-switchrow"><button class="pf-switch" role="switch" aria-checked="${p.own_duty}" data-pf="own" aria-label="Eigene Pflicht"></button>
             <span class="note">${esc(this._ownText(p))}</span></div>`
         : `<div class="note pf-pad">Nur möglich, wenn genau eine Person sie macht.</div>`
+    );
+    html += row(
+      "Punkte",
+      `<div class="pf-chips" role="group" aria-label="Punkte">${WEIGHTS.map(([k, label]) =>
+        this._chip((d.point_weight || "full") === k, "set", k, label, ' data-k="point_weight"')
+      ).join("")}</div>
+        <div class="note">${esc(this._weightText(p))}</div>`
+    );
+    html += row(
+      "Danke-Satz",
+      `<input id="pf-f-thanks" class="pf-input" data-pf-in="thanks" value="${esc(d.thanks || "")}" maxlength="${MAX_THANKS}" placeholder="z. B. was jetzt besser ist" autocomplete="off">
+        <div class="note">Erscheint nach dem Abhaken. Ohne Satz steht dort ein schlichtes Danke mit dem Namen der Aufgabe.</div>`,
+      "pf-f-thanks"
     );
     html += row("Danach", this._thenField(p, t));
     html += row(
@@ -1460,6 +1520,9 @@ class PflegeView {
     if (p.day_calendar) x.push("nur an Tagen mit Termin");
     if (p.start && p.start > this._today()) x.push(`ab ${shortDate(p.start)}`);
     if (p.own_duty) x.push("eigene Pflicht");
+    if (p.point_weight === "half") x.push("halbe Punkte");
+    if (p.point_weight === "none") x.push("ohne Punkte");
+    if (p.thanks) x.push("Danke-Satz");
     if (p.then.length) x.push(plural(p.then.length, "Folgeschritt", "Folgeschritte"));
     if (p.trigger_hint) x.push("Notiz");
     if (!p.active) x.push("pausiert");
@@ -1494,13 +1557,21 @@ class PflegeView {
 
   _ownText(p) {
     const name = this._personName(p.default_assignee);
+    if (p.own_duty && p.point_weight === "none")
+      return `Zählt nicht zur gemeinsamen Hausarbeit und gibt keine Punkte. Bei ${name} bleibt sie als Haken auf der Karte.`;
     return p.own_duty
       ? `Zählt nicht zur gemeinsamen Hausarbeit: Die Punkte kommen zusätzlich auf das Wochenziel von ${name}.`
       : `Für Pflichten, die nur ${name} betreffen. Dann zählt sie nicht zur gemeinsamen Hausarbeit.`;
   }
 
-  _pointsText(duration) {
-    return Number.isFinite(duration) && duration >= 1 ? `min · ${plural(pointsOf(duration), "Punkt", "Punkte")}` : "min";
+  _weightText(p) {
+    if (p.point_weight === "none") return "Bleibt als Aufgabe mit Haken, gibt aber keine Punkte und zählt nicht ins Wochenziel.";
+    if (p.point_weight === "half") return "Zählt wie die halbe Dauer, im Wochenziel und beim Erledigen.";
+    return "Ein Punkt je angefangene 5 Minuten.";
+  }
+
+  _pointsText(duration, weight = "full") {
+    return Number.isFinite(duration) && duration >= 1 ? `min · ${ptsText(weightedPoints(duration, weight))}` : "min";
   }
 
   _nextText(p, t) {
@@ -1571,7 +1642,7 @@ class PflegeView {
     if (q("[data-pf-next]")) q("[data-pf-next]").innerHTML = this._nextText(p, t);
     if (q("[data-pf-moresum]")) q("[data-pf-moresum]").textContent = this._moreSum(p);
     if (q("[data-pf-deadline]")) q("[data-pf-deadline]").textContent = this._deadlineText(p);
-    if (q("[data-pf-points]")) q("[data-pf-points]").textContent = this._pointsText(p.duration);
+    if (q("[data-pf-points]")) q("[data-pf-points]").textContent = this._pointsText(p.duration, p.point_weight);
     const move = q("[data-pf-move]");
     if (move) {
       const text = this._moveText(p, t);
@@ -1812,6 +1883,7 @@ class PflegeView {
       case "name":
       case "category":
       case "trigger_hint":
+      case "thanks":
         d[k] = el.value;
         break;
       case "icon": {
@@ -1941,7 +2013,7 @@ class PflegeView {
       name: "", category: DEFAULT_CATEGORY, icon: null, rhythm, weekdays: rhythm === "weekly" || rhythm === "biweekly" ? [0] : [], week_parity: null,
       time_of_day: null, start: null, max_postpone_days: 3, deadline_days: 0, day_calendar: null, duration: 10,
       eligible: person ? [person] : [], default_assignee: person, own_duty: false, then: [], then_wait: 0,
-      area: null, trigger_hint: null, active: true,
+      area: null, trigger_hint: null, point_weight: "full", thanks: null, active: true,
     };
     st.draft = from ? { ...JSON.parse(JSON.stringify(from)), name: `${from.name} (Kopie)` } : empty;
     // Unverändert neu: ohne Rückfrage wieder weg. Eine Kopie gilt gleich als Änderung
@@ -2231,7 +2303,7 @@ class ProfilView {
           ? `Noch ${plural(left, "Punkt", "Punkte")} bis zum Stern dieser Woche. Alles über ${full} Punkte geht in den Bonustopf.`
           : `Ziel geschafft, der Stern ist sicher.${wk > full ? " Jeder weitere Punkt füllt den Bonustopf." : ` Ab ${full + 1} Punkten füllt sich der Bonustopf.`}`;
       week = `
-        <div class="pr-big"><b>${wk}</b><span>von ${goal} Punkten</span></div>
+        <div class="pr-big"><b>${wk}</b><span>von ${goal} Punkten · ${p.week_percent || 0} %</span></div>
         <div class="pr-meter"><div style="width:${pct(wk, full)};background:var(--color)"></div><span class="pr-tick" style="left:${pct(goal, full)}" aria-hidden="true"></span></div>
         <div class="pr-text">${esc(text)}</div>
         <div class="pr-pot">
@@ -2268,11 +2340,17 @@ class ProfilView {
     // Erfolge
     const hist = p.history || [];
     const reached = hist.filter((w) => w.reached).length;
+    const show = p.show_points !== false;
     const tiles = [
-      [plural(p.streak || 0, "Woche", "Wochen"), "Ziel in Folge geschafft"],
-      [hist.length ? `${reached} von ${hist.length}` : "–", "Wochen mit Stern"],
+      ...(show
+        ? [
+            [plural(p.streak || 0, "Woche", "Wochen"), "Ziel in Folge geschafft"],
+            [hist.length ? `${reached} von ${hist.length}` : "–", "Wochen mit Stern"],
+          ]
+        : []),
       [String(p.done || 0), "Aufgaben erledigt in dieser Saison"],
       [p.done ? `${Math.round((100 * (p.on_time || 0)) / p.done)} %` : "–", "pünktlich erledigt"],
+      [String(p.helped || 0), "für andere übernommen"],
     ]
       .map(([v, l]) => `<div class="pr-tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
       .join("");
@@ -2318,27 +2396,31 @@ class ProfilView {
           ${this._avatar(p, 76)}
           <div class="pr-hero-text">
             <div class="pr-name">${esc(p.name)}</div>
-            <div class="pr-level"><span class="pr-lv">Level ${level}</span><span>${esc(levelText)}</span></div>
-            <div class="bar pr-lvbar"><div style="width:${pct(total - from, to - from)};background:var(--color)"></div></div>
+            ${
+              show
+                ? `<div class="pr-level"><span class="pr-lv">Level ${level}</span><span>${esc(levelText)}</span></div>
+            <div class="bar pr-lvbar"><div style="width:${pct(total - from, to - from)};background:var(--color)"></div></div>`
+                : `<div class="pr-text muted">Punkte und Sterne sind ausgeblendet. Gezählt wird weiter, einschalten geht unten bei „Punkte anzeigen“.</div>`
+            }
           </div>
           <button class="pill press" data-pr="edit">Profil bearbeiten</button>
         </section>
         <div class="pr-grid">
-          <section class="pr-card"><h3 class="pr-h">Diese Woche</h3>${week}</section>
-          <section class="pr-card">
+          ${show ? `<section class="pr-card"><h3 class="pr-h">Diese Woche</h3>${week}</section>` : ""}
+          ${show ? `<section class="pr-card">
             <h3 class="pr-h">Saison ${data.season} · Woche ${data.season_week} von ${data.season_weeks}</h3>
             <div class="pr-big pr-stars">${glyph(GLYPHS.star, { size: 32, stroke: 1.2, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}<b>${stars}</b><span>${stars === 1 ? "Stern" : "Sterne"} in dieser Saison</span></div>
             <div class="pr-gems" role="list" aria-label="Edelsteine dieser Saison">${gemCells}</div>
             <div class="pr-text">${esc(gemText)}</div>
             <div class="note">Wer jede Woche sein Ziel schafft, hat nach 24 Wochen den Amethyst. Topas und Diamant gibt es nur mit Bonussternen. Nach der Saison kommt der Edelstein in die Schatzkiste.</div>
-          </section>
+          </section>` : ""}
           <section class="pr-card">
             <h3 class="pr-h">Erfolge</h3>
             <div class="pr-tiles">${tiles}</div>
-            <div class="pr-chestline"><b>Schatzkiste:</b> ${chest}</div>
+            ${show ? `<div class="pr-chestline"><b>Schatzkiste:</b> ${chest}</div>` : ""}
             ${p.done_total ? `<div class="note">Insgesamt erledigt: ${p.done_total}.</div>` : ""}
           </section>
-          <section class="pr-card pr-span2">${this._chart(p)}</section>
+          ${show ? `<section class="pr-card pr-span2">${this._chart(p)}</section>` : ""}
           <section class="pr-card"><h3 class="pr-h">Am häufigsten erledigt</h3>${top}<div class="note">Zählt seit Beginn der Saison.</div></section>
         </div>
         <section class="pr-card" data-pr-manage>
@@ -2354,8 +2436,11 @@ class ProfilView {
             <span class="pf-label">Vorlieben</span>
             <div class="pf-inline-row"><span class="pr-text">${p.prefs_rated} von ${plural(p.prefs_total, "Aufgabe", "Aufgaben")} bewertet</span>
               <button class="action press pf-small" data-pr="prefs" ${p.prefs_total ? "" : "disabled"}>Bewerten</button></div>
+            <span class="pf-label">Punkte anzeigen</span>
+            <div class="pf-switchrow"><button class="pf-switch" role="switch" aria-checked="${show}" data-pr="points" aria-label="Punkte und Sterne anzeigen" ${this.st.busy ? "disabled" : ""}></button>
+              <span class="note">${show ? "Punkte, Sterne und Ring sind zu sehen." : "Aus: keine Punkte, Sterne oder Ringe für diese Person. Die Aufgaben bleiben gleich."}</span></div>
           </div>
-          <div class="note">Name und Farbe kann hier jeder ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“.</div>
+          <div class="note">Name, Farbe und „Punkte anzeigen“ kann hier jeder ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“.</div>
         </section>
       </div>`;
   }
@@ -2478,6 +2563,11 @@ class ProfilView {
       case "color":
         this._update({ color: v });
         break;
+      case "points": {
+        const p = this._person();
+        if (p) this._update({ show_points: p.show_points === false });
+        break;
+      }
       case "save-name":
         this._saveName();
         break;
@@ -2506,7 +2596,7 @@ class ProfilView {
     if (!p || st.busy) return;
     if (change.color && change.color.toLowerCase() === String(p.color).toLowerCase()) return;
     const hass = this.card._hass;
-    const before = { name: p.name, color: p.color };
+    const before = { name: p.name, color: p.color, show_points: p.show_points !== false };
     const undo = Object.fromEntries(Object.keys(change).map((k) => [k, before[k]]));
     st.busy = true;
     try {
@@ -2519,7 +2609,12 @@ class ProfilView {
     if (!this.st) return;
     st.busy = false;
     if (change.name) st.name = null;
-    this.card._toast(change.name ? `Name geändert: ${change.name}` : `Neue Farbe für ${p.name}`, () =>
+    const text = change.name
+      ? `Name geändert: ${change.name}`
+      : "show_points" in change
+        ? `Punkte für ${p.name} ${change.show_points ? "eingeblendet" : "ausgeblendet"}`
+        : `Neue Farbe für ${p.name}`;
+    this.card._toast(text, () =>
       hass.callWS({ type: "hausmanager/profile/update", person_id: p.id, ...undo })
     );
     this._render();
@@ -2919,7 +3014,7 @@ class HausmanagerCard extends HTMLElement {
           <span class="chip-text">
             <span class="chip-name clamp">${esc(x.name)}</span>
             <span class="meta">
-              <span>${x.duration} min · ${x.points} P</span>
+              <span>${x.duration} min${this._ptsMeta(x)}</span>
               ${tod ? `<span class="tod">${glyph(x.time_of_day === "evening" ? GLYPHS.moon : GLYPHS.sun, { size: 13, stroke: 2 })}${tod}</span>` : ""}
               ${who ? `<span class="who"><i></i>${esc(who)}</span>` : ""}
               ${x.postponed ? `<span class="moved">aufgeschoben</span>` : ""}
@@ -2933,21 +3028,55 @@ class HausmanagerCard extends HTMLElement {
   _familyLane(items) {
     const c = this._colors(FAMILY);
     const open = items.filter((i) => !i.assignee && i.status === "open").sort((a, b) => this._order(a, b));
+    const f = this._board.family;
     return `
       <section class="lane" data-lane="${FAMILY}" aria-label="Für alle" style="${laneStyle(c)}">
-        <div class="lane-head">
+        <div class="lane-head fam-head">
           <div class="avatar" aria-hidden="true">${glyph(GLYPHS.house, { size: 22 })}</div>
           <div class="grow">
             <h2>Für alle</h2>
             <div class="sub">Wer Zeit hat, übernimmt. Erledigtes wandert mit den Punkten zur Person.</div>
           </div>
           <span class="count">${open.length ? `${open.length} offen` : ""}</span>
+          ${this._familyStar(f)}
         </div>
+        ${this._familyNote(f)}
         <div class="fam-items">
           ${open.map((i) => this._chip(i, FAMILY)).join("")}
           ${open.length ? "" : `<div class="fam-empty">Gerade nichts offen.</div>`}
         </div>
       </section>`;
+  }
+
+  // Familienstern: alle zusammen gegen die Wochenarbeit, Ring in Prozent
+  _familyStar(f) {
+    if (!f || !f.goal) return "";
+    const label = `Familienstern: ${f.percent} Prozent der Woche zusammen geschafft. ${plural(f.stars, "Familienstern", "Familiensterne")} in dieser Saison. Antippen für die Regeln.`;
+    const star = f.reached
+      ? glyph(GLYPHS.star, { size: 18, stroke: 1.4, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })
+      : glyph(GLYPHS.star, { size: 18, stroke: 1.8 });
+    return `
+      <button class="famstar press" data-act="rules" aria-label="${esc(label)}">
+        <span class="ring-av sm" aria-hidden="true">${ring(f.percent, { size: 44, stroke: 4, color: f.reached ? "var(--gold)" : "var(--color)" })}<span class="famstar-in">${star}</span></span>
+        <span class="famstar-text" aria-hidden="true"><b>${f.percent} %</b><span>${f.stars ? `${f.stars} ${f.stars === 1 ? "Stern" : "Sterne"}` : "Familie"}</span></span>
+      </button>`;
+  }
+
+  // Wer das nächste gemeinsame Erlebnis aussucht
+  _familyNote(f) {
+    if (!f || !f.goal || !f.chooser_name) return "";
+    const today = this._board.today;
+    const prev = isoOf(dayNum(today) - weekdayOf(today) - 7);
+    const last = f.last || {};
+    const pick = (f.experiences || []).length ? ` Zur Wahl: ${f.experiences.join(", ")}.` : "";
+    if (last.reached && last.week === prev && last.chooser_name)
+      return `<div class="fam-note won">${glyph(GLYPHS.star, { size: 16, stroke: 1.4, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}<span>${esc(
+        `Letzte Woche habt ihr den Familienstern geschafft! ${last.chooser_name} sucht ein gemeinsames Erlebnis aus.${pick}`
+      )}</span></div>`;
+    const text = f.reached
+      ? `Geschafft! Ab Montag sucht ${f.chooser_name} ein gemeinsames Erlebnis aus.`
+      : `Schafft ihr die Woche zusammen, sucht ${f.chooser_name} ein gemeinsames Erlebnis aus.`;
+    return `<div class="fam-note">${esc(text)}</div>`;
   }
 
   // Folgeaufgaben, die noch warten: kommen von selbst, Antippen macht sie sofort fällig
@@ -2981,7 +3110,7 @@ class HausmanagerCard extends HTMLElement {
           <span class="chip-text">
             <span class="chip-name clamp">${esc(w.name)}</span>
             <span class="meta">
-              <span>${w.duration} min · ${w.points} P</span>
+              <span>${w.duration} min${this._ptsMeta(w)}</span>
               <span class="tod">${glyph(GLYPHS.clock, { size: 13, stroke: 2 })}${esc(when)}</span>
             </span>
             ${w.after ? `<span class="after">nach „${esc(w.after)}“</span>` : ""}
@@ -2996,50 +3125,72 @@ class HausmanagerCard extends HTMLElement {
     const open = mine.filter((i) => i.status === "open").sort((a, b) => this._order(a, b));
     const done = mine.filter((i) => i.status === "done").sort((a, b) => String(a.done_at).localeCompare(String(b.done_at)));
     const total = open.length + done.length;
+    const show = p.show_points !== false;
     const goal = p.week_goal || 0;
-    const wk = p.week_points || 0;
+    const percent = p.week_percent || 0;
     const fx = this._ui.fx && this._ui.fx.who === p.id ? this._ui.fx : null;
     const gem = p.gem;
     const gp = gem ? GEM_PAINT[gem] || STAR_PAINT : null;
+    // Alles in Prozent vom eigenen Wochenziel: 100 % sind für alle gleich viel wert
     const bonusLabel = p.bonus_capped
       ? "Bonus diese Woche voll"
-      : p.week_reached && wk <= p.week_full
-        ? `Bonus zählt über ${p.week_full} P`
+      : p.week_reached && (p.week_points || 0) <= p.week_full
+        ? `Bonus zählt ab ${percentOf(p.week_full, goal)} %`
         : "Bonustopf";
-    const week = goal
-      ? `
+    const week =
+      show && goal
+        ? `
         <div class="week">
           <div class="week-row"><span>${p.week_reached ? "Wochenziel erreicht" : "Wochenziel"}</span>
-            <b class="${fx ? "bump" : ""}">${wk} / ${goal} P</b></div>
-          <div class="bar"><div style="width:${pct(wk, goal)};background:var(--color)"></div></div>
-          <div class="week-row" style="margin-top:3px">
+            <b class="${fx ? "bump" : ""}">${percent} %</b></div>
+          <div class="week-row">
             <span class="bonus-label">${glyph(GLYPHS.star, { size: 13, stroke: 2, strokeColor: "var(--goldInk)" })}<span>${bonusLabel}</span></span>
-            <span class="gold">${p.bonus_pot} / ${goal} P</span></div>
+            <span class="gold">${percentOf(p.bonus_pot, goal)} %</span></div>
           <div class="bar thin"><div style="width:${pct(p.bonus_pot, goal)};background:var(--gold)"></div></div>
         </div>`
-      : `<div class="week"><div class="week-row"><span>Ohne Wochenziel</span><b class="${fx ? "bump" : ""}">${wk} P</b></div></div>`;
-    return `
-      <section class="lane col" data-lane="${esc(p.id)}" aria-label="${esc(p.name)}" style="${laneStyle(c)}">
-        <div class="lane-head">
-          <button class="lane-who" data-act="profile" data-person="${esc(p.id)}" aria-label="${esc(`Profil von ${p.name}`)}">
-            <div class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</div>
-            <div class="grow">
-              <h2>${esc(p.name)}</h2>
-              <div class="stats">
+        : "";
+    const face = `<div class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</div>`;
+    const avatar =
+      show && goal
+        ? `<div class="ring-av" aria-hidden="true">${ring(percent, { size: 50, stroke: 4, color: p.week_reached ? "var(--gold)" : "var(--color)" })}${face}</div>`
+        : face;
+    const stats = show
+      ? `<div class="stats">
                 <span class="stars">${glyph(GLYPHS.star, { size: 14, stroke: 1.2, fill: "currentColor" })}${p.stars}<span class="sr"> Sterne</span></span>
                 <span>Level ${p.level}</span>
                 ${gem ? `<span class="gemtag">${glyph(GLYPHS.gem, { size: 15, stroke: 1.4, fill: gp[0], strokeColor: gp[1] })}${esc(gem)}</span>` : ""}
-              </div>
+              </div>`
+      : "";
+    const label = show && goal ? `Profil von ${p.name}, Wochenziel zu ${percent} Prozent` : `Profil von ${p.name}`;
+    return `
+      <section class="lane col" data-lane="${esc(p.id)}" aria-label="${esc(p.name)}" style="${laneStyle(c)}">
+        <div class="lane-head">
+          <button class="lane-who" data-act="profile" data-person="${esc(p.id)}" aria-label="${esc(label)}">
+            ${avatar}
+            <div class="grow">
+              <h2>${esc(p.name)}</h2>
+              ${stats}
             </div>
           </button>
           <span class="count">${total ? `${done.length}/${total}` : ""}</span>
-          ${fx ? `<span class="float" aria-hidden="true">${esc(fx.text)}</span>` : ""}
+          ${fx && fx.text ? `<span class="float" aria-hidden="true">${esc(fx.text)}</span>` : ""}
         </div>
         ${week}
         ${open.map((i) => this._chip(i, p.id)).join("")}
         ${open.length ? "" : `<div class="empty">${glyph(GLYPHS.sparkle, { size: 22 })}<span>${total ? "Alles erledigt" : "Heute nichts zu tun"}</span></div>`}
         ${done.length ? `<div class="done-list"><div class="done-title">Erledigt</div>${done.map((i) => this._doneRow(i)).join("")}</div>` : ""}
       </section>`;
+  }
+
+  // Ob eine Person Punkte und Sterne sehen will (im eigenen Profil abschaltbar)
+  _shows(id) {
+    const p = this._person(id);
+    return !p || p.show_points !== false;
+  }
+
+  // „ · 2 P“ hinter der Dauer; nichts bei Aufgaben ohne Punkte oder ausgeblendeten Punkten
+  _ptsMeta(x, lane = FAMILY) {
+    return x.points > 0 && (lane === FAMILY || this._shows(lane)) ? ` · ${x.points} P` : "";
   }
 
   _chip(i, lane) {
@@ -3054,7 +3205,7 @@ class HausmanagerCard extends HTMLElement {
           <span class="chip-text">
             <span class="chip-name clamp">${esc(i.name)}</span>
             <span class="meta">
-              <span>${i.duration} min · ${i.points} P</span>
+              <span>${i.duration} min${this._ptsMeta(i, lane)}</span>
               ${tod ? `<span class="tod">${glyph(i.time_of_day === "evening" ? GLYPHS.moon : GLYPHS.sun, { size: 13, stroke: 2 })}${tod}</span>` : ""}
               ${i.late > 0 ? `<span class="late">${i.late >= LONG_WAIT_DAYS ? glyph(GLYPHS.hourglass, { size: 12, stroke: 2.2 }) : ""}${i.late === 1 ? "seit gestern" : `seit ${i.late} Tagen`}</span>` : ""}
               ${this._until(i) ? `<span>${esc(this._until(i))}</span>` : ""}
@@ -3124,7 +3275,7 @@ class HausmanagerCard extends HTMLElement {
     }
     const lane = this._laneOf(si);
     const c = this._colors(lane);
-    const meta = [si.category, `${si.duration} min`, plural(si.points, "Punkt", "Punkte")];
+    const meta = [si.category, `${si.duration} min`, ptsText(si.points)];
     if (si.time_of_day) meta.push(TIMES[si.time_of_day]);
     if (si.late > 0) meta.push(si.late === 1 ? "seit gestern" : `seit ${si.late} Tagen`);
     if (this._until(si)) meta.push(`Zeit ${this._until(si)}`);
@@ -3185,7 +3336,7 @@ class HausmanagerCard extends HTMLElement {
       const time = clock(si.done_at);
       const text =
         (si.done_by
-          ? `Erledigt von ${this._nameOf(si.done_by)} um ${time} Uhr, ${plural(si.earned, "Punkt", "Punkte")}.`
+          ? `Erledigt von ${this._nameOf(si.done_by)} um ${time} Uhr${this._shows(si.done_by) ? `, ${ptsText(si.earned)}` : ""}.`
           : `Erledigt um ${time} Uhr, aber ohne Namen. Dafür gab es keine Punkte.`) +
         (si.from_family ? " Aus „Für alle“ übernommen, „Wieder öffnen“ gibt es zurück an alle." : "");
       body = `
@@ -3215,7 +3366,7 @@ class HausmanagerCard extends HTMLElement {
     }
     const word = this._dayWord(date);
     const c = this._colors(x.assignee || FAMILY);
-    const meta = [`steht ${this._offset(date) > 2 ? `am ${word}` : word} an`, x.category, `${x.duration} min`, plural(x.points, "Punkt", "Punkte")];
+    const meta = [`steht ${this._offset(date) > 2 ? `am ${word}` : word} an`, x.category, `${x.duration} min`, ptsText(x.points)];
     if (x.time_of_day) meta.push(TIMES[x.time_of_day]);
     if (x.postponed) meta.push("war aufgeschoben");
     const ids = (x.candidates || []).length ? x.candidates : this._persons().map((p) => p.id);
@@ -3259,7 +3410,7 @@ class HausmanagerCard extends HTMLElement {
       return;
     }
     const c = this._colors(FAMILY);
-    const meta = [w.category, `${w.duration} min`, plural(w.points, "Punkt", "Punkte"), this._waitingFor(w)];
+    const meta = [w.category, `${w.duration} min`, ptsText(w.points), this._waitingFor(w)];
     const ids = (w.candidates || []).length ? w.candidates : this._persons().map((p) => p.id);
     const people = ids
       .map((id) => this._person(id))
@@ -3306,22 +3457,33 @@ class HausmanagerCard extends HTMLElement {
       return;
     }
     const t = THEMES[this._dark ? "dark" : "light"];
-    const ps = this._persons().filter((p) => p.week_goal > 0);
-    const goals = ps.map((p) => `${p.name} ${p.week_goal}`).join(", ");
-    const fulls = ps.map((p) => `${p.name} ${p.week_full}`).join(", ");
-    const sorted = [...ps].sort((a, b) => a.week_goal - b.week_goal);
-    const small = sorted[0];
-    const big = sorted[sorted.length - 1];
+    const b = this._board;
+    const f = b.family;
+    // Keine Punktzahlen einzelner Personen: jedes Ziel zählt nur gegen den eigenen Anteil
     const rules = [
-      [GLYPHS.check, "none", t.good, "Jede erledigte Aufgabe gibt Konfetti und 1 Punkt je angefangene 5 Minuten."],
-      [GLYPHS.target, "none", t.text, `Jede Person hat ein Wochenziel nach ihrem Anteil${goals ? `: ${goals} Punkte` : ""}. Montags geht es von vorn los.`],
+      [GLYPHS.check, "none", t.good, "Jede erledigte Aufgabe gibt Konfetti und ein Danke. Dazu 1 Punkt je angefangene 5 Minuten. Manche Aufgaben zählen halb oder gar nicht, sie bleiben trotzdem als Haken."],
+      [GLYPHS.target, "none", t.text, "Jede Person hat ein eigenes Wochenziel, passend zu ihrem Anteil. Der Ring zeigt, wie viel davon geschafft ist. 100 % sind für alle gleich viel wert. Montags geht es von vorn los."],
       [GLYPHS.star, STAR_PAINT[0], STAR_PAINT[1], "Ziel geschafft heißt: ein Stern und ein Feuerwerk."],
-      [GLYPHS.star, "none", t.goldInk, `Wer mehr als seinen ganzen Anteil schafft${fulls ? ` (${fulls} Punkte)` : ""}, füllt den Bonustopf, pro Woche bis zu einem halben Wochenziel. Ist ein ganzes Wochenziel drin, gibt es einen Bonusstern.`],
+      [GLYPHS.star, "none", t.goldInk, "Wer mehr als seinen ganzen Anteil schafft, füllt den Bonustopf, pro Woche bis zur Hälfte. Bei 100 % im Topf gibt es einen Bonusstern."],
       [GLYPHS.levelUp, "none", t.text, "Level steigen mit allen Sternen und bleiben über die Saison hinaus: Level 2 bei 2 Sternen, 3 bei 5, 4 bei 9."],
       [GLYPHS.sparkle, "none", t.text, "Wer alle eigenen Aufgaben des Tages erledigt hat, bekommt ein Feuerwerk."],
+      [GLYPHS.heart, "none", t.text, "Wer eine Aufgabe für jemand anderen übernimmt, sieht das im Profil unter „übernommen“."],
+      [GLYPHS.eyeOff, "none", t.text, "Wer Punkte und Sterne nicht sehen möchte, schaltet sie im eigenen Profil aus. Die Aufgaben bleiben gleich."],
     ];
-    if (this._board.own_duties)
-      rules.splice(2, 0, [GLYPHS.target, "none", t.text, "Eigene Pflichten zählen nur für die Person, der sie gehören: Ihre Punkte kommen zusätzlich auf deren Wochenziel, an der gemeinsamen Hausarbeit ändern sie nichts."]);
+    if (b.own_duties)
+      rules.splice(2, 0, [GLYPHS.person, "none", t.text, "Eigene Pflichten zählen nur für die Person, der sie gehören, an der gemeinsamen Hausarbeit ändern sie nichts."]);
+    if (b.age_rule)
+      rules.splice(2, 0, [GLYPHS.levelUp, "none", t.text, "Der Anteil der Kinder wächst mit dem Alter, für jedes Kind nach derselben Tabelle. Er steigt am Geburtstag von selbst."]);
+    if (f) {
+      const pick = (f.experiences || []).length ? ` Zur Wahl: ${f.experiences.join(", ")}.` : "";
+      const turn = f.chooser_name ? ` Als Nächstes ist ${f.chooser_name} dran.` : "";
+      rules.splice(4, 0, [
+        GLYPHS.house,
+        "none",
+        t.text,
+        `Familienstern: Schafft ihr die Wochenarbeit zusammen, gibt es einen Stern für alle, und die Kinder suchen reihum ein gemeinsames Erlebnis aus.${turn}${pick} Diese Woche: ${f.percent} %${f.stars ? `, in dieser Saison ${plural(f.stars, "Familienstern", "Familiensterne")}` : ""}.`,
+      ]);
+    }
     const ladder = GEMS.map((name, k) => {
       const [fill, stroke] = GEM_PAINT[name];
       const standard = name === "Amethyst";
@@ -3334,9 +3496,7 @@ class HausmanagerCard extends HTMLElement {
         </div>`;
     }).join("");
     const note =
-      (small && big && small !== big
-        ? `Alles misst sich am eigenen Anteil: Ein Bonusstern kostet so viele Extra-Punkte wie das eigene Wochenziel, bei ${small.name} also ${small.week_goal}, bei ${big.name} ${big.week_goal}. `
-        : "Alles misst sich am eigenen Anteil: Ein Bonusstern kostet so viele Extra-Punkte wie das eigene Wochenziel. ") +
+      "Alles misst sich am eigenen Anteil. Wer jede Woche sein Ziel schafft, bekommt denselben Amethyst, egal wie groß der Anteil ist. " +
       "Abgezogen wird nie etwas. Die Ziele rechnet Hausmanager jeden Montag aus den Aufgaben der Woche.";
     slot.innerHTML = `
       <div class="modal">
@@ -3818,27 +3978,32 @@ class HausmanagerCard extends HTMLElement {
     return ` · danach: ${parts.join(", ")}`;
   }
 
+  // Erst die Handlung, dann (wer mag) Punkte und Fortschritt in Prozent
   _completeText(res, p) {
-    const parts = [`+${res.points} P für ${p.name}`];
-    if (res.reached && res.bonus_star) parts.push("Wochenziel und Bonusstern!");
-    else if (res.reached) parts.push("Wochenziel geschafft!");
-    else if (res.bonus_star) parts.push("Bonusstern!");
+    const show = p.show_points !== false;
+    const parts = [res.thanks || `„${res.task}“ erledigt, danke ${p.name}!`];
+    if (res.helped_for) parts.push(`für ${this._nameOf(res.helped_for)} übernommen`);
+    if (show && res.points > 0) parts.push(`+${res.points} P`);
+    if (show && res.reached && res.bonus_star) parts.push("Wochenziel und Bonusstern!");
+    else if (show && res.reached) parts.push("Wochenziel geschafft!");
+    else if (show && res.bonus_star) parts.push("Bonusstern!");
     else if (res.day_done) parts.push("heute alles geschafft!");
-    if (!res.bonus_star && res.goal > 0) {
+    if (show && !res.bonus_star && res.goal > 0 && res.points > 0) {
       const wk = res.week_points;
-      if (wk < res.goal) parts.push(`noch ${res.goal - wk} P bis zum Stern`);
-      else if (wk < res.full) parts.push(`noch ${res.full - wk} P, dann zählt der Bonus`);
+      if (wk < res.goal) parts.push(`Wochenziel ${percentOf(wk, res.goal)} %`);
+      else if (wk < res.full) parts.push(`ab ${percentOf(res.full, res.goal)} % zählt der Bonus`);
       else if (wk === res.full) parts.push("ab jetzt zählt der Bonus");
       else if (res.was_capped) parts.push("Bonus für diese Woche schon voll");
       else if (res.capped) parts.push("Bonus für diese Woche voll");
-      else parts.push(`Bonustopf ${res.bonus_pot} / ${res.goal} P`);
+      else parts.push(`Bonustopf ${percentOf(res.bonus_pot, res.goal)} %`);
     }
     return parts.join(" · ");
   }
 
   _effects(res, p, rect) {
+    const show = p.show_points !== false;
     const n = ++this._fxCount;
-    this._ui.fx = { who: res.person, text: `+${res.points}`, n };
+    this._ui.fx = { who: res.person, text: show && res.points > 0 ? `+${res.points}` : "", n };
     this._renderBoard();
     clearTimeout(this._fxTimer);
     this._fxTimer = setTimeout(() => {
@@ -3851,7 +4016,8 @@ class HausmanagerCard extends HTMLElement {
     const x = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
     const y = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
     this._confetti(x, y, colors);
-    const gained = res.gained || 0;
+    // Wer Punkte ausgeblendet hat, bekommt Konfetti, aber keine Sterne-Feier
+    const gained = show ? res.gained || 0 : 0;
     if (gained > 0 || res.day_done) setTimeout(() => this._fireworks(colors), 350);
     if (gained > 0) {
       const gem = res.gems && res.gems.length ? res.gems[res.gems.length - 1] : null;

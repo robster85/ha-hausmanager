@@ -13,7 +13,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.9.0";
+const CARD_VERSION = "0.9.1";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";

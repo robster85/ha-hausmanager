@@ -351,7 +351,11 @@ NO_TARGETS = Targets(0, 0, 0)
 def targets_for(total: float, share: float, shares_sum: float, own: int = 0) -> Targets:
     """Ziele einer Person aus der Wochenarbeit `total`, ihrem Anteil daran und ihren eigenen Pflichten `own`."""
     shared = round_half_up(total * share / shares_sum) if total > 0 and share > 0 and shares_sum > 0 else 0
-    full = shared + max(0, own)
+    return targets_from_full(shared + max(0, own))
+
+
+def targets_from_full(full: int) -> Targets:
+    """Wochenziel und Bonusgrenze zum vollen Anteil."""
     if full <= 0:
         return NO_TARGETS
     goal = max(1, round_half_up(full * GOAL_PERCENT / 100))

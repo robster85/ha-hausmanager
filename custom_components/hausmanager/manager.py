@@ -68,6 +68,7 @@ from .models import (
     round_half_up,
     score_week,
     targets_for,
+    targets_from_full,
     weekday_list,
     window_for,
 )
@@ -1281,10 +1282,8 @@ class HausmanagerManager:
         self.plan = {
             "week": monday.isoformat(),
             "total": total,
-            "targets": {
-                pid: list(astuple(targets_for(total, share, shares_sum, self._week_total(monday, first, pid))))
-                for pid, share in shares.items()
-            },
+            # Nur der Anteil an der gemeinsamen Arbeit; eigene Pflichten rechnet _week_plan laufend dazu
+            "targets": {pid: list(astuple(targets_for(total, share, shares_sum))) for pid, share in shares.items()},
         }
 
     async def _async_plan_shares(self, first: date, last: date) -> dict[str, float]:
@@ -1326,12 +1325,46 @@ class HausmanagerManager:
         shares_sum = sum(float(p.share) for p in self.persons.values())
         targets = {}
         for person in self.persons.values():
+            own = self._own_week(monday, person.id)
             if person.id in stored:
-                targets[person.id] = Targets(*stored[person.id])
+                targets[person.id] = targets_from_full(Targets(*stored[person.id]).full + own)
             else:
-                own = self._week_total(monday, owner=person.id)
                 targets[person.id] = targets_for(total, float(person.share), shares_sum, own)
         return total, targets
+
+    def _own_week(self, monday: date, owner: str) -> int:
+        """Punkte der eigenen Pflichten einer Person in der Woche von `monday`.
+
+        Bis heute zählen die Termine, die es tatsächlich gab (ohne Übersprungenes), danach der Plan.
+        So zählt eine eigene Pflicht, die unter der Woche dazukommt, erst ab ihrem ersten Tag.
+        """
+        first, last = self._plan_window(monday)
+        tasks = {task.id: task for task in self.tasks.values() if self._owner(task) == owner}
+        if first > last or not tasks:
+            return 0
+        today = self.today()
+        lo, hi = first.isoformat(), min(last, today).isoformat()
+        total = sum(
+            tasks[occ.task_id].points
+            for occ in self.occurrences.values()
+            if occ.task_id in tasks and occ.status not in (SKIPPED, WAITING) and lo <= occ.due <= hi
+        )
+        # Vorgezogenes kommt an seinem eigentlichen Tag nicht noch einmal
+        pulled = {(occ.task_id, occ.pulled_from) for occ in self.occurrences.values() if occ.pulled_from}
+
+        def due(task: Task, day: date) -> bool:
+            return (task.id, day.isoformat()) not in pulled and self.due_on(task, day)
+
+        if first <= today <= last:
+            # Heute noch nicht angelegt (vor Mitternacht oder gerade neu): nach Plan
+            total += sum(
+                task.points for task in tasks.values() if task.last_generated != today.isoformat() and due(task, today)
+            )
+        since = max(first, today + timedelta(days=1))
+        if since <= last:
+            total += planned_points(tasks.values(), since, last, due)
+            total += round_half_up(self._on_demand_rate(since, owner) * ((last - since).days + 1))
+        return total
 
     def score(self, person_id: str, monday: date | None = None) -> WeekScore:
         """Stand einer Person in der Woche ab `monday` (ohne Angabe: diese Woche)."""

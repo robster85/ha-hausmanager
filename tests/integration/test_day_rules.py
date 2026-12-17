@@ -234,3 +234,36 @@ async def test_own_duty_needs_a_fixed_person(hass: HomeAssistant, freezer: Froze
         await hass.services.async_call(
             DOMAIN, "set_task", {**task, "own_duty": False, "deadline_days": 61}, blocking=True, return_response=True
         )
+
+
+async def test_own_duty_added_mid_week_counts_from_that_day(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    persons = [{"name": "Alex", "share": 100}, {"name": "Kim", "child": True, "share": 50}]
+    entry = await _setup(hass, freezer, persons, [{"name": "Beispiel gemeinsam", "rhythm": "daily", "duration": 10}])
+    manager = entry.runtime_data
+    await _go_to(hass, freezer, MONDAY)
+    assert manager.plan["week"] == "2026-12-21"
+    assert manager.score("kim").full == 5
+
+    # Mittwoch kommt eine eigene Pflicht dazu: es zählen Mittwoch bis Freitag, nicht Montag und Dienstag
+    wednesday = MONDAY + timedelta(days=2)
+    freezer.move_to(utc(wednesday))
+    task = {"name": "Beispiel eigen", "rhythm": "weekly", "duration": 25, "weekdays": WORKDAYS}
+    await hass.services.async_call(
+        DOMAIN,
+        "set_task",
+        {**task, "default_assignee": "kim", "own_duty": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert manager.score("kim").full == 5 + 15
+    assert await _generate(hass) == 1
+    assert manager.score("kim").full == 5 + 15
+    # Der gemeinsame Teil bleibt fest
+    assert (manager.plan["total"], manager.score("alex").full) == (14, 9)
+
+    # Übersprungenes zählt nicht
+    occ = next(o for o in manager.occurrences.values() if o.task_id == "beispiel_eigen")
+    await hass.services.async_call(DOMAIN, "skip", {"occurrence_id": occ.id}, blocking=True)
+    assert manager.score("kim").full == 5 + 10

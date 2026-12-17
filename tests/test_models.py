@@ -404,3 +404,6 @@ def test_own_duties_add_to_the_goal():
     # Nur eigene Pflichten, ohne Anteil an der Hausarbeit
     assert m.targets_for(141, 0, 260, 10) == m.Targets(full=10, goal=9, cap=5)
     assert m.targets_for(0, 0, 0, 0) == m.NO_TARGETS
+    # Aus dem vollen Anteil gerechnet wie aus der Wochenarbeit
+    assert m.targets_from_full(32) == m.targets_for(141, 40, 260, 10)
+    assert m.targets_from_full(0) == m.NO_TARGETS

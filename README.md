@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.9.0. Eine Wochenplanung ist geplant.
+> Status: frühe Version 0.9.1. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -173,8 +173,8 @@ Belohnt wird, wer seinen Teil schafft, nicht wer am meisten macht. Alle Ziele h�
 
 - **Punkte:** 1 Punkt pro angefangene 5 Minuten Dauer, mindestens 1. Punkte sind nur Spielwährung.
 - **Wochenarbeit:** Zu Wochenbeginn rechnet die Integration aus, wie viele Punkte in der Woche anfallen: alle Aufgaben mit festem Rhythmus plus der Tagesdurchschnitt der Aufgaben „bei Bedarf“ aus den letzten 4 Wochen.
-- **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet, plus die eigenen Pflichten der Person. Die Ziele stehen dann für die ganze Woche fest.
-- **Eigene Pflicht:** eine Aufgabe mit fester Zuständigkeit, die nur diese Person betrifft. Sie zählt nicht zur Wochenarbeit aller, sondern kommt mit ihren Punkten nur auf den vollen Anteil dieser Person. Die Automatik rechnet sie bei der Verteilung der übrigen Aufgaben nicht an.
+- **Voller Anteil** einer Person: Wochenarbeit × eigener Anteil / Summe aller Anteile, besondere Tage eingerechnet, plus die eigenen Pflichten der Person. Der Anteil an der Wochenarbeit steht dann für die ganze Woche fest.
+- **Eigene Pflicht:** eine Aufgabe mit fester Zuständigkeit, die nur diese Person betrifft. Sie zählt nicht zur Wochenarbeit aller, sondern kommt mit ihren Punkten nur auf den vollen Anteil dieser Person. Die Automatik rechnet sie bei der Verteilung der übrigen Aufgaben nicht an. Eigene Pflichten rechnet die Integration laufend: Bis heute zählen die Termine, die es tatsächlich gab (Übersprungenes nicht), ab morgen der Plan. Kommt eine eigene Pflicht unter der Woche dazu, zählt sie also erst ab ihrem ersten Tag.
 - **Wochenziel:** 90 % des vollen Anteils. Erreicht gibt es einen Stern, einmal pro Woche.
 - **Bonustopf:** Punkte über dem vollen Anteil, pro Woche höchstens ein halbes Wochenziel. Liegt ein ganzes Wochenziel im Topf, gibt es einen Bonusstern, der Rest bleibt drin.
 - **Saison:** 26 Wochen. Wochen ohne fällige Aufgaben zählen nicht mit. Alle 6 Sterne der Saison gibt es einen Edelstein: Rubin, Saphir, Smaragd, Amethyst, Topas, Diamant. Wer jede Woche sein Ziel schafft, hat am Ende den Amethyst, Topas und Diamant gibt es nur mit Bonussternen. Zum Saisonende wandern die Edelsteine in die Schatzkiste (`treasure`), dann beginnt die Reihe neu.

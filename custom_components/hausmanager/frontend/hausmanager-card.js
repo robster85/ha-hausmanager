@@ -6,14 +6,16 @@
  * der Kreis hakt ab, gedrückt halten und ziehen gibt eine Aufgabe ab.
  * „Morgen“ und „Übermorgen“ zeigen eine Vorschau, aus der man Aufgaben auf
  * heute vorziehen kann. „Vorlieben“ öffnet eine Bewertungsrunde: mag ich,
- * egal oder lieber nicht, Aufgabe für Aufgabe. „Pflege“ (nur für Admins)
- * öffnet die Liste aller Aufgaben zum Anlegen, Ändern, Pausieren und Löschen.
+ * egal oder lieber nicht, Aufgabe für Aufgabe. „Profil“ (auch über Bild oder
+ * Namen einer Person) zeigt Erfolge, Edelsteine und Punkte pro Woche; Name und
+ * Farbe lassen sich dort ändern. „Pflege“ (nur für Admins) öffnet alle Aufgaben,
+ * in Reitern nach Rhythmus oder nach Person, zum Anlegen, Ändern und Pausieren.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.9.1";
+const CARD_VERSION = "0.10.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -69,12 +71,12 @@ const THEMES = {
   light: {
     bg: "#f2f3f5", card: "#ffffff", chip: "#f4f5f7", text: "#15181c", muted: "#5a626c", border: "#e1e4e8",
     track: "#e6e9ed", good: "#2e7d32", lateBg: "#fff0d4", lateText: "#8a4b00", onInk: "#ffffff",
-    toastBg: "#1d2126", toastText: "#f5f6f7", toastAction: "#8ab4ff", gold: "#e0a100", goldInk: "#8a5a00",
+    toastBg: "#1d2126", toastText: "#f5f6f7", toastAction: "#8ab4ff", gold: "#e0a100", goldInk: "#8a5a00", infoBg: "#e3eefc", infoText: "#0d3c78",
   },
   dark: {
     bg: "#101317", card: "#1b1f24", chip: "#242a31", text: "#e9ecef", muted: "#a7afb9", border: "#2c333b",
     track: "#2c333b", good: "#5cb85f", lateBg: "#3d2b0c", lateText: "#ffc56b", onInk: "#1b1f24",
-    toastBg: "#e9ecef", toastText: "#16191d", toastAction: "#1a56c4", gold: "#ffca28", goldInk: "#ffd54f",
+    toastBg: "#e9ecef", toastText: "#16191d", toastAction: "#1a56c4", gold: "#ffca28", goldInk: "#ffd54f", infoBg: "#16304f", infoText: "#bcd6ff",
   },
 };
 
@@ -109,8 +111,8 @@ h1 { margin: 2px 0 0; font-size: 28px; line-height: 1.15; font-weight: 700; lett
 h2 { margin: 0; font-size: 16px; font-weight: 600; }
 h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .progress { display: flex; align-items: center; gap: 12px; flex: 0 1 600px; min-width: 220px; }
-.pills { display: flex; gap: 8px; flex: none; }
-@container board (max-width: 560px) { .progress { flex-wrap: wrap; flex-basis: 100%; } .pills { flex: 1 1 100%; } .pills .pill { flex: 1; text-align: center; } }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; flex: none; }
+@container board (max-width: 560px) { .progress { flex-wrap: wrap; flex-basis: 100%; } .pills { flex: 1 1 100%; } .pills .pill { flex: 1 1 auto; text-align: center; } }
 .progress .label { font-size: 14px; color: var(--muted); white-space: nowrap; }
 .bar { flex: 1; height: 8px; border-radius: 999px; background: var(--track); overflow: hidden; }
 .bar > div { height: 100%; border-radius: 999px; transition: width .4s ease; }
@@ -240,19 +242,16 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .pf { position: relative; width: 100%; max-width: 1180px; height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
   background: var(--bg); color: var(--text); border-radius: 22px; overflow: hidden; overflow: clip; box-shadow: 0 24px 60px rgba(0,0,0,.28);
   animation: hmUp .22s ease-out; container: pf / inline-size; }
+.still .pf { animation: none; }
 .layer.pf-open .toast-wrap { bottom: 96px; }
 .pf:focus { outline: none; }
 .pf input, .pf select { -webkit-user-select: text; user-select: text; }
-.pf-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 12px; }
+.pf-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 16px 18px 12px; }
+.pf-title { flex: 1 1 220px; min-width: 0; }
 .pf-head h2 { font-size: 21px; font-weight: 700; }
-.pf-head .pill { display: inline-flex; align-items: center; gap: 6px; }
+.pf-head .action { flex: none; min-height: 44px; }
 .pf-sum { margin-top: 2px; font-size: 13px; color: var(--muted); }
-.pf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 390px) minmax(0, 1fr); border-top: 1px solid var(--border); }
-.pf-list-pane { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); }
-.pf-tools { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 8px; background: var(--bg); }
-.pf-tools .seg { align-self: flex-start; max-width: 100%; overflow-x: auto; }
-.pf-tools .seg-btn { min-height: 36px; padding: 0 12px; font-size: 13.5px; }
-.pf-searchbox { position: relative; display: block; color: var(--muted); }
+.pf-searchbox { position: relative; display: block; flex: 0 1 300px; min-width: 0; color: var(--muted); }
 .pf-searchbox svg { position: absolute; left: 12px; top: 13px; pointer-events: none; }
 .pf-input, .pf-search { width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 0; border-radius: 12px; font: inherit;
   font-size: 16px; color: var(--text); background: var(--card); box-shadow: inset 0 0 0 1px var(--border); -webkit-appearance: none; appearance: none; }
@@ -260,20 +259,59 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
   background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 .pf-input:focus, .pf-search:focus { outline: none; box-shadow: inset 0 0 0 2px #1e88e5; }
-.pf-big { font-size: 18px; font-weight: 600; }
+.pf-big { font-size: 19px; font-weight: 600; }
 .pf-date { width: auto; min-width: 170px; }
-.pf-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 20px; }
-.pf-cat { padding: 12px 8px 4px; font-size: 12.5px; font-weight: 700; color: var(--muted); }
-.pf-cat span { font-weight: 600; opacity: .8; }
-.pf-row { display: flex; align-items: center; gap: 2px; border-radius: 14px; }
+.pf-bar { display: flex; align-items: center; gap: 10px; padding: 0 18px 12px; overflow-x: auto; scrollbar-width: none; }
+.pf-bar .seg { flex: none; }
+.pf-bar .seg-btn { min-height: 40px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+.pf-mode { border-radius: 12px; }
+.pf-mode .seg-btn { border-radius: 9px; }
+.pf-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.pf-searching { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.pf-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(320px, min(42%, 500px)) minmax(0, 1fr); border-top: 1px solid var(--border); }
+.pf-list-pane { min-height: 0; overflow-y: auto; border-right: 1px solid var(--border); container: pfl / inline-size; }
+.pf-list { display: flex; flex-direction: column; gap: 1px; padding: 2px 10px 24px; }
+.pf-group { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 40px; padding: 12px 8px 4px; box-sizing: border-box;
+  font-size: 13px; font-weight: 700; color: var(--muted); text-align: left; }
+.pf-group:disabled { cursor: default; }
+.pf-group svg { transition: transform .15s; }
+.pf-group[aria-expanded="true"] svg { transform: rotate(90deg); }
+.pf-group .n { font-weight: 600; opacity: .8; }
+.pf-group .mins { margin-left: auto; font-size: 12px; font-weight: 500; text-align: right; }
+.pf-phead { margin: 10px 2px 4px; padding: 12px 14px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border);
+  display: flex; flex-direction: column; gap: 8px; }
+.pf-phead-top { display: flex; align-items: center; gap: 10px; }
+.pf-phead .avatar { width: 34px; height: 34px; font-size: 15px; }
+.pf-phead .pill { min-height: 40px; font-size: 13.5px; }
+.pf-phead-text { font-size: 13.5px; line-height: 1.45; }
+.pf-row { display: flex; align-items: center; gap: 2px; border-radius: 12px; }
 .pf-row.sel { background: var(--card); box-shadow: inset 0 0 0 2px #1e88e5; }
-.pf-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 7px 4px 7px 8px; border-radius: 14px; text-align: left; }
+.pf-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 6px 2px 6px 8px; border-radius: 12px; text-align: left; }
 .pf-row .ticon, .pf-then .ticon { background: var(--chip); color: var(--text); }
-.pf-row.off .ticon, .pf-row.off .pf-name { opacity: .5; }
-.pf-name { font-size: 14.5px; line-height: 1.3; font-weight: 500; }
+.pf-row .ticon { width: 34px; height: 34px; }
+.pf-row.off .ticon, .pf-row.off .pf-text, .pf-row.off .pf-when, .pf-row.off .pf-dur, .pf-row.off .pf-who { opacity: .55; }
+.pf-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pf-line { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 5px; min-width: 0; }
+.pf-name { min-width: 0; font-size: 14.5px; line-height: 1.25; font-weight: 500; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pf-mark { display: inline-flex; color: var(--muted); }
+.pf-sub { display: none; font-size: 12.5px; color: var(--muted); }
+.pf-when { flex: none; width: 82px; font-size: 13px; color: var(--muted); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pf-dur { flex: none; width: 48px; font-size: 13px; color: var(--muted); text-align: right; white-space: nowrap; }
+.pf-who { flex: none; width: 60px; display: flex; justify-content: flex-end; }
+.pf-people { display: flex; padding-left: 6px; }
+.pf-av { width: 22px; height: 22px; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); background: var(--tint); color: var(--ink);
+  font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.pf-av-more { background: var(--track); color: var(--text); font-size: 10px; }
+.pf-all { padding: 2px 8px; border-radius: 999px; background: var(--track); font-size: 12px; font-weight: 600; white-space: nowrap; }
+@container pfl (max-width: 440px) {
+  .pf-when, .pf-dur { display: none; }
+  .pf-sub { display: block; }
+  .pf-group { flex-wrap: wrap; }
+  .pf-group .mins { flex: 1 1 100%; margin-left: 20px; text-align: left; }
+}
+@container pfl (max-width: 300px) { .pf-who { display: none; } }
 .pf-tag { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: var(--track);
   font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--text); }
-.pf-tag.off { background: var(--lateBg); color: var(--lateText); }
 .pf-switch { position: relative; width: 56px; height: 44px; flex: none; }
 .pf-switch::before { content: ""; position: absolute; left: 8px; top: 11px; width: 40px; height: 22px; border-radius: 999px; background: var(--track);
   box-shadow: inset 0 0 0 1px var(--border); transition: background .15s; }
@@ -281,39 +319,64 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
   box-shadow: 0 1px 3px rgba(0,0,0,.3); transition: transform .15s; }
 .pf-switch[aria-checked="true"]::before { background: var(--good); box-shadow: none; }
 .pf-switch[aria-checked="true"]::after { transform: translateX(18px); }
-.pf-edit-pane { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 0; }
-.pf-ehead { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+.pf-edit-pane { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 0; container: pfe / inline-size; }
+.pf-ehead { display: none; align-items: center; gap: 10px; min-height: 36px; }
 .pf-ehead h2 { font-size: 17px; }
-.pf-back { display: none; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border-radius: 12px; background: var(--chip); font-weight: 600; }
-.pf-sec { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
-.pf-top { display: flex; align-items: flex-end; gap: 12px; }
+.pf-back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border-radius: 12px; background: var(--chip); font-weight: 600; }
+.pf-sec { display: flex; flex-direction: column; gap: 16px; padding: 16px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); }
+.pf-hero { flex-direction: row; align-items: flex-start; gap: 14px; }
+.pf-hero-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-sentence { margin: 0; font-size: 15px; line-height: 1.45; }
+.pf-nextline { margin: 0; display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.pf-nextline svg { margin-top: 1px; }
+.pf-move { padding: 10px 14px; border-radius: 12px; background: var(--infoBg); color: var(--infoText); font-size: 14px; line-height: 1.4; }
+.pf-move[hidden] { display: none; }
 .pf-iconbtn { width: 56px; height: 56px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 16px;
   background: var(--chip); box-shadow: inset 0 0 0 1px var(--border); --mdc-icon-size: 30px; }
-.pf-field { display: flex; flex-direction: column; gap: 5px; }
-.pf-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.pf-field { display: flex; flex-direction: column; gap: 7px; }
+.pf-label { font-size: 12.5px; font-weight: 700; color: var(--muted); }
 .pf-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pf-gap { width: 1px; height: 24px; margin: 0 4px; background: var(--border); }
-.pf-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px; border-radius: 999px; background: var(--chip);
+.pf-chip { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 14px; border-radius: 999px; background: var(--chip);
   font-size: 14px; font-weight: 600; color: var(--muted); }
 .pf-chip.on { background: var(--text); color: var(--card); }
-.pf-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.pf-chip i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 .pf-inline { margin-left: 4px; }
 .pf-inline-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.pf-small { flex: none; min-height: 44px; }
+.pf-small, .action.pf-small { flex: none; min-height: 44px; }
 .pf-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 6px; }
 .pf-icon { height: 46px; display: flex; align-items: center; justify-content: center; border-radius: 12px; background: var(--chip); --mdc-icon-size: 22px; }
 .pf-icon.on { background: var(--card); box-shadow: inset 0 0 0 2px #1e88e5; }
 .pf-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pf-stepper .pf-input { width: 84px; text-align: center; -moz-appearance: textfield; }
 .pf-stepper input::-webkit-inner-spin-button, .pf-stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.pf-next { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.4; }
-.pf-next svg { margin-top: 1px; }
+.pf-next { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--chip); font-size: 14px; line-height: 1.4; color: var(--muted); }
+.pf-more { padding: 4px 16px; gap: 0; }
+.pf-more-head { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; text-align: left; }
+.pf-more-title { font-weight: 700; white-space: nowrap; }
+.pf-more-sum { flex: 1; min-width: 0; font-size: 13.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-more-head svg { transition: transform .15s; }
+.pf-more-head[aria-expanded="true"] svg { transform: rotate(90deg); }
+.pf-grid { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr); gap: 14px 16px; align-items: start; padding: 8px 0 14px; }
+.pf-grid > .pf-label { padding-top: 13px; }
+.pf-cell { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.pf-cell > .pf-input:not(.pf-date) { max-width: 340px; }
+.pf-pad { padding-top: 12px; }
+.pf-idnote { padding-bottom: 14px; }
 .pf-then { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
 .pf-then .ticon { width: 32px; height: 32px; --mdc-icon-size: 18px; }
+.pf-thenbox { display: flex; flex-direction: column; gap: 8px; }
 .pf-x { width: 40px; height: 40px; }
 .pf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 10px; }
-.pf-switchrow { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; }
-.pf-switchrow small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.pf-switchrow { display: flex; align-items: center; gap: 6px; }
+.pf-switchrow .pf-switch { margin-left: -8px; }
+@container pfe (max-width: 540px) {
+  .pf-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pf-grid > .pf-label { padding-top: 10px; }
+  .pf-pad { padding-top: 0; }
+  .pf-hero { gap: 10px; padding: 12px; }
+  .pf-hero .pf-iconbtn { width: 46px; height: 46px; border-radius: 13px; --mdc-icon-size: 24px; }
+}
 .pf-foot { position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; gap: 8px; margin: auto -18px 0; padding: 10px 18px 14px;
   background: var(--bg); border-top: 1px solid var(--border); }
 .pf-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -330,13 +393,104 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
   .pf-body { grid-template-columns: minmax(0, 1fr); }
   .pf-list-pane { border-right: 0; }
   .pf-body.editing .pf-list-pane, .pf-body:not(.editing) .pf-edit-pane { display: none; }
-  .pf-back { display: inline-flex; }
+  .pf-ehead { display: flex; }
   .pf-edit-pane { padding: 12px 12px 0; }
   .pf-foot { margin: auto -12px 0; padding: 10px 12px 12px; }
   .pf-btns .grow { display: none; }
   .pf-btns .action { flex: 1 1 130px; }
 }
-@container pf (max-width: 480px) { .pf-head .pf-new span { display: none; } .pf-head .pf-new { padding: 0 12px; } }
+@container pf (max-width: 600px) {
+  .pf-head { padding: 12px 12px 10px; }
+  .pf-searchbox { order: 5; flex: 1 1 100%; }
+  .pf-bar { padding: 0 12px 10px; }
+  .pf-head .pf-new span { display: none; }
+  .pf-head .pf-new { padding: 0 12px; }
+  .pf-bar { flex-wrap: wrap; overflow: visible; }
+  .pf-bar .seg[role="tablist"] { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .pf-mode { flex: 1 1 100%; }
+  .pf-mode .seg-btn { flex: 1; justify-content: center; }
+  .pr .pf-head .pr-tabs { order: 5; flex: 1 1 100%; }
+}
+
+.pr .pf-head .pr-tabs { flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.pr .seg-btn { min-height: 40px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
+.pr input { -webkit-user-select: text; user-select: text; }
+.pr-body { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
+.pr-wrap { max-width: 1120px; margin: 0 auto; padding: 16px 18px 32px; display: flex; flex-direction: column; gap: 16px; container: prw / inline-size; }
+.pr-card { min-width: 0; padding: 18px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border);
+  display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
+.pr-h { margin: 0; font-size: 12.5px; font-weight: 700; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); }
+.pr-text { font-size: 14px; line-height: 1.45; }
+.pr-hero { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 18px; }
+.pr-hero .pill { flex: none; }
+.pr-avatar { overflow: hidden; font-weight: 800; }
+.pr-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pr-hero-text { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.pr-name { font-size: 26px; line-height: 1.2; font-weight: 800; overflow-wrap: anywhere; }
+.pr-level { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; }
+.pr-lv { padding: 3px 10px; border-radius: 999px; background: var(--text); color: var(--card); font-size: 13px; font-weight: 700; }
+.pr-lvbar { flex: none; max-width: 360px; }
+.pr-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: dense; gap: 16px; }
+.pr-span2 { grid-column: span 2; }
+@container prw (max-width: 900px) { .pr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container prw (max-width: 600px) {
+  .pr-grid { grid-template-columns: minmax(0, 1fr); }
+  .pr-span2 { grid-column: auto; }
+  .pf-grid { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .pf-grid > .pf-label { padding-top: 10px; }
+  .pf-pad { padding-top: 0; }
+}
+.pr-big { display: flex; align-items: baseline; gap: 8px; color: var(--muted); font-size: 15px; }
+.pr-big b { font-size: 40px; line-height: 1; font-weight: 800; color: var(--text); }
+.pr-stars { align-items: center; }
+.pr-stars b { font-size: 32px; }
+.pr-meter { position: relative; height: 12px; border-radius: 999px; background: var(--track); }
+.pr-meter > div { height: 100%; border-radius: 999px; }
+.pr-tick { position: absolute; top: -4px; width: 2px; height: 20px; margin-left: -1px; background: var(--text); }
+.pr-pot { margin-top: 4px; padding-top: 12px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+.pr-pot-row { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.pr-gems { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+.pr-gem { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; border-radius: 10px; text-align: center; }
+.pr-gem.have, .pr-gem.next { background: var(--chip); }
+.pr-gem-name { font-size: 11.5px; font-weight: 700; }
+.pr-gem:not(.have) .pr-gem-name { color: var(--muted); }
+.pr-gem-at { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.pr-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pr-tile { padding: 12px; border-radius: 14px; background: var(--chip); display: flex; flex-direction: column; gap: 2px; }
+.pr-tile b { font-size: 23px; line-height: 1.15; font-weight: 800; }
+.pr-tile span { font-size: 13px; line-height: 1.35; color: var(--muted); }
+.pr-chestline { padding: 10px 12px; border-radius: 12px; background: var(--chip); font-size: 13.5px; line-height: 1.5; }
+.pr-chest { display: inline-flex; gap: 2px; vertical-align: middle; }
+.pr-chart-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.pr-readout { font-size: 14px; font-weight: 600; }
+.pr-plot { position: relative; height: 200px; margin: 18px 0 0 30px; }
+.pr-line { position: absolute; left: 0; right: 0; border-top: 1px solid var(--border); }
+.pr-line span { position: absolute; left: -32px; top: -8px; width: 26px; text-align: right; font-size: 11px; color: var(--muted); }
+.pr-cols { position: absolute; inset: 0; display: flex; gap: 4px; }
+.pr-col { position: relative; flex: 1; min-width: 0; max-width: 72px; height: 100%; border-radius: 8px; }
+.pr-col.on, .pr-col:hover { background: var(--chip); }
+.pr-bar { position: absolute; left: 50%; bottom: 0; width: min(26px, 62%); transform: translateX(-50%); border-radius: 4px 4px 0 0; background: var(--color); }
+.pr-bar.live { opacity: .45; }
+.pr-goal { position: absolute; left: 50%; width: min(40px, 92%); height: 2px; margin-bottom: -1px; transform: translateX(-50%); background: var(--text); }
+.pr-colstar { position: absolute; left: 50%; transform: translate(-50%, -4px); }
+.pr-xlabels { display: flex; gap: 4px; margin-left: 30px; }
+.pr-xlabels span { flex: 1; min-width: 0; max-width: 72px; text-align: center; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: visible; }
+@container prw (max-width: 600px) { .pr-xlabels .minor, .pr-xlabels .kw { display: none; } }
+.pr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; font-size: 12.5px; color: var(--muted); }
+.pr-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pr-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.pr-legend .pr-legend-goal { width: 16px; height: 2px; border-radius: 0; background: var(--text); }
+.pr-top { display: flex; flex-direction: column; gap: 5px; }
+.pr-top-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; }
+.pr-top-row .muted { white-space: nowrap; }
+.pr-top-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 600; }
+.pr-top .ticon { width: 26px; height: 26px; border-radius: 8px; --mdc-icon-size: 16px; }
+.pr-swatches { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+.pr-swatch { width: 40px; height: 40px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(255,255,255,.85); }
+.pr-swatch.on { outline: 3px solid var(--text); outline-offset: 2px; }
+.pr-nameinput { max-width: 300px; }
+.lane-who { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; margin: -4px; padding: 4px; border-radius: 12px; text-align: left; }
+@media (hover: hover) { .lane-who:hover h2 { text-decoration: underline; text-underline-offset: 3px; } }
 
 .layer { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
 .ghost { position: fixed; z-index: 40; pointer-events: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px;
@@ -454,7 +608,16 @@ const PER_WEEK = { daily: 7, weekly: 1, biweekly: 0.5, monthly: 12 / 52, quarter
 const WD_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WD_LONG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const TOD_CHOICES = [["", "Egal"], ["morning", "Morgens"], ["afternoon", "Nachmittags"], ["evening", "Abends"]];
-const PF_FILTERS = [["all", "Alle"], ["active", "Aktiv"], ["paused", "Pausiert"], ["on_demand", "Bei Bedarf"]];
+// Reiter der Pflege und welcher Rhythmus in welchen Reiter gehört
+const PF_TABS = [["d", "Täglich"], ["w", "Wöchentlich"], ["b", "Alle 2 Wochen"], ["m", "Monatlich und seltener"], ["n", "Bei Bedarf"]];
+const PF_TAB_LABEL = Object.fromEntries(PF_TABS);
+const TAB_RHYTHM = { d: "daily", w: "weekly", b: "biweekly", m: "monthly", n: "on_demand" };
+const tabOf = (rhythm) => ({ daily: "d", weekly: "w", biweekly: "b", on_demand: "n" })[rhythm] || "m";
+// Im Formular: „Monatlich“ steht für alle seltenen Rhythmen, die Feinheit wählt „Wie oft“
+const PF_RHYTHMS = [["daily", "Täglich"], ["weekly", "Wöchentlich"], ["biweekly", "Alle 2 Wochen"], ["monthly", "Monatlich"], ["on_demand", "Bei Bedarf"]];
+const PF_MONTHLY = [["monthly", "Jeden Monat"], ["quarterly", "Alle 3 Monate"], ["half_yearly", "Alle 6 Monate"], ["yearly", "Einmal im Jahr"]];
+const MONTHS_SHORT = { monthly: "monatlich", quarterly: "alle 3 Mon.", half_yearly: "alle 6 Mon.", yearly: "jährlich" };
+const STARS_PER_GEM = 6;
 const MAX_WAIT = 7 * 24 * 60;
 const MAX_DURATION = 1440;
 const MAX_POSTPONE = 365;
@@ -479,6 +642,9 @@ Object.assign(GLYPHS, {
   search: "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13zM15.5 15.5L20 20",
   chain: "M10 14a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 0 0-5-5L12 7M14 10a3.5 3.5 0 0 0-5 0l-3.5 3.5a3.5 3.5 0 0 0 5 5L12 17",
   minus: "M5 12h14",
+  person: "M12 12a4 4 0 1 0 0-8a4 4 0 1 0 0 8zM5 21a7 7 0 0 1 14 0",
+  arrow: "M4 12h13M13 7l5 5-5 5",
+  chevron: "M9 6l6 6-6 6",
 });
 
 // Tage als JJJJ-MM-TT, gerechnet in UTC, damit die Zeitzone des Geräts keine Rolle spielt
@@ -559,6 +725,11 @@ function span(minutes) {
 
 const waitText = (w) => (w === null || w === undefined ? "auf Auslöser" : w === 0 ? "sofort" : `nach ${span(w)}`);
 const pointsOf = (minutes) => Math.ceil(minutes / 5);
+// Minuten pro Woche, gerundet: „35 min“ oder „1:05 h“
+function hm(minutes) {
+  const m = Math.round(minutes);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")} h`;
+}
 const longDate = (iso) =>
   new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long" }).format(new Date(`${iso}T12:00:00`));
 const shortDate = (iso) => `${+iso.slice(8, 10)}.${+iso.slice(5, 7)}.`;
@@ -583,8 +754,10 @@ class PflegeView {
   async show() {
     if (this.st || !this.card._hass) return;
     this.st = {
-      cat: null, error: "", filter: "all", query: "", sel: null, create: false, draft: null, base: "", seen: "",
-      busy: false, err: "", confirm: null, icons: false,
+      cat: null, error: "", query: "", sel: null, create: false, draft: null, base: "", seen: "",
+      busy: false, err: "", confirm: null, icons: false, more: false,
+      // mode: r = nach Rhythmus (Reiter tab), p = nach Person (person); open: auf- und zugeklappte Gruppen
+      mode: "r", tab: null, person: null, open: {},
     };
     this._skeleton();
     if (this.card._layer) this.card._layer.classList.add("pf-open");
@@ -619,6 +792,10 @@ class PflegeView {
     if (!st) return;
     st.cat = cat;
     st.error = cat && cat.loaded ? "" : "Hausmanager ist gerade nicht geladen.";
+    const tasks = this._tasks();
+    // Beim ersten Mal: der erste Reiter mit Aufgaben und die erste Person
+    if (!st.tab) st.tab = (PF_TABS.find(([k]) => tasks.some((t) => tabOf(t.rhythm) === k)) || PF_TABS[0])[0];
+    if (!this._persons().some((p) => p.id === st.person)) st.person = (this._persons()[0] || {}).id || null;
     if (st.sel && !st.create && !this._dirty()) {
       const t = this._task(st.sel);
       if (!t) this._clear();
@@ -651,6 +828,29 @@ class PflegeView {
 
   _today() {
     return (this.st && this.st.cat && this.st.cat.today) || new Date().toISOString().slice(0, 10);
+  }
+
+  // Wer eine Aufgabe macht: fest eine Person (fix), ein Teil der Familie (share) oder alle (all)
+  _who(t) {
+    const all = this._persons().map((p) => p.id);
+    if (t.default_assignee) return { kind: "fix", ids: [t.default_assignee] };
+    const eligible = (t.eligible || []).filter((id) => all.includes(id));
+    if (!eligible.length || eligible.length >= all.length) return { kind: "all", ids: all };
+    if (eligible.length === 1) return { kind: "fix", ids: eligible };
+    return { kind: "share", ids: all.filter((id) => eligible.includes(id)) };
+  }
+
+  // „Alex, Kim oder Sam“
+  _names(ids, last = "oder") {
+    const names = ids.map((id) => this._personName(id));
+    return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names[names.length - 1]}`;
+  }
+
+  // Minuten pro Woche nach Plan; wöchentlich und alle 2 Wochen an mehreren Tagen zählt jeder Tag
+  _weekMins(t) {
+    if (!t.active) return 0;
+    const weekly = t.rhythm === "weekly" || t.rhythm === "biweekly";
+    return t.duration * (PER_WEEK[t.rhythm] || 0) * (weekly ? Math.max(1, (t.weekdays || []).length) : 1);
   }
 
   // Was gespeichert wird: nur die Felder, die zum Rhythmus passen
@@ -706,29 +906,77 @@ class PflegeView {
   }
 
   _clear() {
-    Object.assign(this.st, { sel: null, create: false, draft: null, base: "", seen: "", err: "", icons: false });
+    Object.assign(this.st, { sel: null, create: false, draft: null, base: "", seen: "", err: "", icons: false, more: false });
   }
 
-  // ----------------------------------------------------------- Darstellung
+  // ----------------------------------------------------------- Liste
+
+  _isOpen(key) {
+    return key in this.st.open ? this.st.open[key] : key !== "_off";
+  }
+
+  // Die Gruppen der Liste: im Reiter nach Kategorie, nach Person nach Art der Zuständigkeit, Pausiertes am Ende.
+  // Mit Suche über alle Reiter, nach Reitern gruppiert
+  _groups() {
+    const st = this.st;
+    const all = this._tasks();
+    const groups = [];
+    const q = st.query.trim().toLocaleLowerCase("de");
+    if (q) {
+      for (const [k, label] of PF_TABS) {
+        const rows = all.filter((t) => tabOf(t.rhythm) === k && `${t.name} ${t.category}`.toLocaleLowerCase("de").includes(q));
+        if (rows.length) groups.push({ key: `q:${k}`, name: label, rows });
+      }
+      return groups;
+    }
+    if (st.mode === "p") {
+      const p = st.person;
+      const rank = (t) => PF_TABS.findIndex(([k]) => k === tabOf(t.rhythm));
+      const sort = (a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "de");
+      const mine = all.filter((t) => this._who(t).ids.includes(p)).sort(sort);
+      const kindOf = (t) => {
+        const w = this._who(t);
+        return w.kind === "fix" ? (t.own_duty ? "own" : "fix") : w.kind;
+      };
+      const kinds = [["own", "Eigene Pflichten"], ["fix", `Immer ${this._personName(p)}`], ["share", "Teilt sich mit anderen"], ["all", "Für alle"]];
+      for (const [key, name] of kinds) {
+        const rows = mine.filter((t) => t.active && kindOf(t) === key);
+        if (rows.length) groups.push({ key: `p:${key}`, name, rows, shared: key === "share" || key === "all" });
+      }
+      const off = mine.filter((t) => !t.active);
+      if (off.length) groups.push({ key: "_off", name: "Pausiert", rows: off });
+      return groups;
+    }
+    const inTab = all.filter((t) => tabOf(t.rhythm) === st.tab);
+    for (const t of inTab.filter((x) => x.active)) {
+      let g = groups.find((x) => x.name === t.category);
+      if (!g) groups.push((g = { key: `c:${t.category}`, name: t.category, rows: [] }));
+      g.rows.push(t);
+    }
+    const off = inTab.filter((t) => !t.active);
+    if (off.length) groups.push({ key: "_off", name: "Pausiert", rows: off });
+    return groups;
+  }
+
+  _visible(id) {
+    return this._groups().some((g) => g.rows.some((t) => t.id === id));
+  }
 
   _skeleton() {
-    const filters = PF_FILTERS.map(([k, label]) => `<button class="seg-btn" role="tab" data-pf="filter" data-v="${k}">${label}</button>`).join("");
     this.slot.innerHTML = `
       <div class="modal pf-modal">
         <div class="scrim" aria-hidden="true"></div>
         <div class="pf" role="dialog" aria-modal="true" aria-label="Aufgaben pflegen" tabindex="-1">
           <header class="pf-head">
-            <div class="grow"><h2>Aufgaben pflegen</h2><div class="pf-sum" data-pf-sum></div></div>
-            <button class="pill press pf-new" data-pf="new" aria-label="Neue Aufgabe">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}<span>Neue Aufgabe</span></button>
+            <div class="pf-title"><h2>Aufgaben pflegen</h2><div class="pf-sum" data-pf-sum></div></div>
+            <label class="pf-searchbox">${glyph(GLYPHS.search, { size: 18 })}<span class="sr">Alle Aufgaben durchsuchen</span>
+              <input class="pf-search" type="search" placeholder="Alle Aufgaben durchsuchen" data-pf-in="query" autocomplete="off" enterkeyhint="search"></label>
+            <button class="action press pf-primary pf-new" data-pf="new" aria-label="Neue Aufgabe">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}<span>Neu</span></button>
             <button class="round" data-pf="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
           </header>
+          <div class="pf-bar" data-pf-bar></div>
           <div class="pf-body" data-pf-body>
-            <section class="pf-list-pane" aria-label="Alle Aufgaben">
-              <div class="pf-tools">
-                <label class="pf-searchbox">${glyph(GLYPHS.search, { size: 18 })}<span class="sr">Suchen</span>
-                  <input class="pf-search" type="search" placeholder="Suchen" data-pf-in="query" autocomplete="off" enterkeyhint="search"></label>
-                <div class="seg" role="tablist" aria-label="Zeigen">${filters}</div>
-              </div>
+            <section class="pf-list-pane" aria-label="Aufgaben">
               <div class="pf-list" data-pf-list></div>
             </section>
             <section class="pf-edit-pane" data-pf-edit aria-label="Bearbeiten"></section>
@@ -742,22 +990,46 @@ class PflegeView {
     if (dialog) dialog.focus({ preventScroll: true });
   }
 
-  _rhythmText(t) {
-    let text = RHYTHM_LABEL[t.rhythm] || t.rhythm;
-    const weekly = t.rhythm === "weekly" || t.rhythm === "biweekly";
+  // Kurz für die Spalte „wann“
+  _whenShort(t) {
     const days = t.weekdays || [];
-    if (weekly || (t.rhythm in MONTHS_OF && days.length)) text += `, ${weekdaysText(days.length ? days : [0])}`;
-    if (t.time_of_day && t.rhythm !== "on_demand") text += `, ${TIMES[t.time_of_day]}`;
-    return text;
+    switch (t.rhythm) {
+      case "daily":
+        return this.st.mode === "p" || !t.time_of_day ? "täglich" : TIMES[t.time_of_day];
+      case "weekly":
+        return days.length === 7 ? "jeden Tag" : weekdaysText(days.length ? days : [0]);
+      case "biweekly":
+        return this.st.mode === "p" ? "alle 2 Wo." : weekdaysText(days.length ? days : [0]);
+      case "on_demand":
+        return "bei Bedarf";
+      default:
+        return MONTHS_SHORT[t.rhythm] || "";
+    }
   }
 
-  _whoText(t) {
-    if (t.default_assignee) return this._personName(t.default_assignee);
-    if ((t.eligible || []).length) return t.eligible.map((id) => this._personName(id)).join(", ");
-    return "alle";
+  _bar() {
+    const st = this.st;
+    const all = this._tasks();
+    const searching = !!st.query.trim();
+    const mode = [["r", "Nach Rhythmus"], ["p", "Nach Person"]]
+      .map(([k, label]) => `<button class="seg-btn${st.mode === k ? " on" : ""}" aria-pressed="${st.mode === k}" data-pf="mode" data-v="${k}">${label}</button>`)
+      .join("");
+    const tab = (act, v, on, label, count, dot = "") =>
+      `<button class="seg-btn${on ? " on" : ""}" role="tab" aria-selected="${on}" data-pf="${act}" data-v="${esc(v)}">${dot}${label}<span class="seg-count">${count}</span></button>`;
+    const tabs =
+      st.mode === "p"
+        ? this._persons()
+            .map((p) =>
+              tab("person", p.id, !searching && st.person === p.id, esc(p.name), all.filter((t) => this._who(t).ids.includes(p.id)).length,
+                `<i class="pf-dot" style="background:${esc(p.color)}"></i>`)
+            )
+            .join("")
+        : PF_TABS.map(([k, label]) => tab("tab", k, !searching && st.tab === k, label, all.filter((t) => tabOf(t.rhythm) === k).length)).join("");
+    return `<div class="seg pf-mode" role="group" aria-label="Ansicht">${mode}</div>
+      <div class="seg" role="tablist" aria-label="${st.mode === "p" ? "Person" : "Rhythmus"}">${tabs}</div>
+      ${searching ? `<span class="pf-searching">Suche über alle Reiter</span>` : ""}`;
   }
 
-  // Nach dem Neuzeichnen bleibt der Fokus in der Pflege, sonst ginge Escape ins Leere
   _keepFocus(draw) {
     const root = this.slot.getRootNode();
     const inside = () => !!(root.activeElement && this.slot.contains(root.activeElement));
@@ -775,70 +1047,101 @@ class PflegeView {
     const st = this.st;
     const list = this.slot.querySelector("[data-pf-list]");
     if (!st || !list) return;
-    this.slot.querySelectorAll('[data-pf="filter"]').forEach((b) => {
-      const on = b.dataset.v === st.filter;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", String(on));
-    });
     const sum = this.slot.querySelector("[data-pf-sum]");
+    const bar = this.slot.querySelector("[data-pf-bar]");
     if (st.error || !st.cat) {
       list.innerHTML = `<div class="notice">${esc(st.error || "Lade …")}</div>`;
       if (sum) sum.textContent = "";
+      if (bar) bar.innerHTML = "";
       return;
     }
     const all = this._tasks();
     const paused = all.filter((t) => !t.active).length;
-    // Wöchentlich und alle 2 Wochen an mehreren Tagen zählt jeder Tag
-    const times = (t) => (PER_WEEK[t.rhythm] || 0) * (t.rhythm === "weekly" || t.rhythm === "biweekly" ? Math.max(1, (t.weekdays || []).length) : 1);
-    const minutes = all.filter((t) => t.active).reduce((n, t) => n + t.duration * times(t), 0);
-    const hours = (Math.round(minutes / 30) / 2).toLocaleString("de-DE");
-    if (sum) sum.textContent = `${plural(all.length, "Aufgabe", "Aufgaben")} · ${paused} pausiert · nach Plan ≈ ${hours} h pro Woche`;
-    const q = st.query.trim().toLocaleLowerCase("de");
-    const shown = all.filter((t) => {
-      if (st.filter === "active" && !t.active) return false;
-      if (st.filter === "paused" && t.active) return false;
-      if (st.filter === "on_demand" && t.rhythm !== "on_demand") return false;
-      return !q || `${t.name} ${t.category}`.toLocaleLowerCase("de").includes(q);
-    });
-    if (!shown.length) {
-      list.innerHTML = `<div class="empty">${all.length ? "Keine Aufgabe passt." : "Noch keine Aufgaben. Leg die erste an!"}</div>`;
-      return;
+    const minutes = all.reduce((n, t) => n + this._weekMins(t), 0);
+    if (sum) sum.textContent = `${plural(all.length, "Aufgabe", "Aufgaben")} · ${paused} pausiert · zusammen ≈ ${hm(minutes)} pro Woche`;
+    if (bar) bar.innerHTML = this._bar();
+    const searching = !!st.query.trim();
+    const groups = this._groups();
+    let html = st.mode === "p" && !searching && st.person ? this._personHead(st.person) : "";
+    if (!groups.length) {
+      html += `<div class="empty">${
+        !all.length ? "Noch keine Aufgaben. Leg mit „Neu“ die erste an!" : searching ? "Keine Aufgabe gefunden." : "Hier steht noch keine Aufgabe."
+      }</div>`;
     }
-    let html = "";
-    let category = null;
-    for (const t of shown) {
-      if (t.category !== category) {
-        category = t.category;
-        const n = shown.filter((x) => x.category === category).length;
-        html += `<div class="pf-cat">${esc(category)} <span>${n}</span></div>`;
-      }
-      html += this._row(t);
+    for (const g of groups) {
+      const open = searching || this._isOpen(g.key);
+      const mins = g.rows.reduce((n, t) => n + this._weekMins(t), 0);
+      const label = g.key === "_off" || !mins ? "" : `≈ ${hm(mins)} pro Woche${g.shared ? ", wird aufgeteilt" : ""}`;
+      html += `<button class="pf-group" data-pf="group" data-v="${esc(g.key)}" aria-expanded="${open}" ${searching ? "disabled" : ""}>
+          ${glyph(GLYPHS.chevron, { size: 14, stroke: 2.4 })}<span>${esc(g.name)}</span><span class="n">${g.rows.length}</span><span class="mins">${esc(label)}</span></button>`;
+      if (open) html += g.rows.map((t) => this._row(t)).join("");
     }
     list.innerHTML = html;
+  }
+
+  _personHead(id) {
+    const p = this._persons().find((x) => x.id === id);
+    if (!p) return "";
+    const c = paint(p.color, this.card._dark);
+    const active = this._tasks().filter((t) => t.active);
+    const fixed = active.filter((t) => this._who(t).kind === "fix" && this._who(t).ids[0] === id);
+    const fixedMins = fixed.reduce((n, t) => n + this._weekMins(t), 0);
+    const ownMins = fixed.filter((t) => t.own_duty).reduce((n, t) => n + this._weekMins(t), 0);
+    const shared = active.filter((t) => this._who(t).kind !== "fix" && this._who(t).ids.includes(id)).length;
+    const auto = `${p.name} ${plural(shared, fixed.length ? "weitere Aufgabe" : "Aufgabe", fixed.length ? "weitere Aufgaben" : "Aufgaben")} geben, je nach Anteil und Woche.`;
+    const text = fixed.length
+      ? `Fest bei ${p.name}: ≈ ${hm(fixedMins)} pro Woche${ownMins ? `, davon eigene Pflichten ≈ ${hm(ownMins)}` : ""}. Dazu kann die Automatik ${auto}`
+      : `Bei ${p.name} liegt nichts fest. Die Automatik kann ${auto}`;
+    return `
+      <div class="pf-phead" style="${laneStyle(c)}">
+        <div class="pf-phead-top"><span class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</span><b class="grow">${esc(p.name)}</b>
+          <button class="pill press" data-pf="profile" data-v="${esc(id)}">Profil ansehen</button></div>
+        <div class="pf-phead-text">${esc(text)}</div>
+      </div>`;
   }
 
   _row(t) {
     const st = this.st;
     const sel = st.sel === t.id && !st.create;
-    const tags = [];
-    if (!t.active) tags.push(`<span class="pf-tag off">pausiert</span>`);
-    else if (t.start && t.start > this._today()) tags.push(`<span class="pf-tag">ab ${shortDate(t.start)}</span>`);
-    if (t.then.length) tags.push(`<span class="pf-tag">${glyph(GLYPHS.chain, { size: 13, stroke: 2 })}${t.then.length}</span>`);
-    if (t.day_calendar) tags.push(`<span class="pf-tag" title="Nur an Tagen mit Termin">${glyph(GLYPHS.calendar, { size: 13, stroke: 2 })}</span>`);
-    if (t.deadline_days) tags.push(`<span class="pf-tag">+${t.deadline_days} T</span>`);
-    if (t.own_duty) tags.push(`<span class="pf-tag">eigene Pflicht</span>`);
-    const meta = [this._rhythmText(t), `${t.duration} min`, this._whoText(t)];
+    const marks = [];
+    if (t.own_duty) marks.push([GLYPHS.person, "Eigene Pflicht"]);
+    if (t.day_calendar) marks.push([GLYPHS.calendar, "Nur an Tagen mit Termin"]);
+    if (t.deadline_days) marks.push([GLYPHS.clock, `${plural(t.deadline_days, "Tag", "Tage")} Zeit dafür`]);
+    if (t.then.length) marks.push([GLYPHS.arrow, `Danach: ${t.then.map((id) => (this._task(id) || { name: id }).name).join(", ")}`]);
+    let line = marks
+      .map(([d, label]) => `<span class="pf-mark" role="img" aria-label="${esc(label)}" title="${esc(label)}">${glyph(d, { size: 14, stroke: 2 })}</span>`)
+      .join("");
+    if (t.active && t.start && t.start > this._today()) line += `<span class="pf-tag">ab ${shortDate(t.start)}</span>`;
+    const who = this._who(t);
+    const dark = this.card._dark;
+    const people =
+      who.kind === "all"
+        ? `<span class="pf-all">Alle</span>`
+        : who.ids
+            .slice(0, 3)
+            .map((id) => {
+              const p = this._persons().find((x) => x.id === id) || { name: id, color: FAMILY_COLOR };
+              return `<span class="pf-av" style="${laneStyle(paint(p.color, dark))}" title="${esc(p.name)}">${esc(p.name.charAt(0))}</span>`;
+            })
+            .join("") + (who.ids.length > 3 ? `<span class="pf-av pf-av-more">+${who.ids.length - 3}</span>` : "");
+    const whoText = who.kind === "all" ? "alle" : who.kind === "fix" ? `immer ${this._names(who.ids)}` : this._names(who.ids);
+    const when = this._whenShort(t);
     return `
       <div class="pf-row${sel ? " sel" : ""}${t.active ? "" : " off"}">
         <button class="pf-pick press" data-pf="pick" data-v="${esc(t.id)}" aria-current="${sel}">
           <span class="ticon" aria-hidden="true">${this.card._icon(t)}</span>
-          <span class="chip-text"><span class="pf-name">${esc(t.name)}</span>
-            <span class="meta">${esc(meta.join(" · "))}${tags.join("")}</span></span>
+          <span class="pf-text"><span class="pf-line"><span class="pf-name">${esc(t.name)}</span>${line}</span>
+            <span class="pf-sub">${esc(`${when} · ${t.duration} min`)}</span></span>
+          <span class="pf-when" title="${esc(when)}">${esc(when)}</span>
+          <span class="pf-dur">${t.duration} min</span>
+          <span class="pf-who"><span class="sr">${esc(whoText)}</span><span class="pf-people" aria-hidden="true">${people}</span></span>
         </button>
         <button class="pf-switch" role="switch" aria-checked="${t.active}" data-pf="toggle" data-v="${esc(t.id)}"
-          aria-label="${esc(`${t.name}: aktiv`)}"></button>
+          aria-label="${esc(`${t.name}: ${t.active ? "aktiv" : "pausiert"}`)}"></button>
       </div>`;
   }
+
+  // ----------------------------------------------------------- Formular
 
   _renderEdit(keepScroll = false) {
     this._keepFocus(() => this._drawEdit(keepScroll));
@@ -864,14 +1167,33 @@ class PflegeView {
       <div class="pf-empty">
         <span class="big-icon" style="background:var(--chip);color:var(--text)" aria-hidden="true">${glyph(GLYPHS.pencil, { size: 24 })}</span>
         <h3>Aufgabe antippen, um sie zu ändern</h3>
-        <div class="sub">Oder eine neue anlegen. Änderungen gelten sofort. Neue Termine entstehen nach Plan ab morgen.</div>
-        <button class="action press" data-pf="new" style="flex:none">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}Neue Aufgabe</button>
+        <div class="sub">Oder mit „Neu“ eine anlegen. Änderungen gelten sofort. Neue Termine entstehen nach Plan ab morgen.</div>
         <div class="note">Personen, Anteile und Kalender pflegst du weiter unter Einstellungen, Geräte & Dienste, Hausmanager, Konfigurieren.</div>
       </div>`;
   }
 
   _chip(on, act, value, label, extra = "") {
     return `<button class="pf-chip press${on ? " on" : ""}" aria-pressed="${on}" data-pf="${act}" data-v="${esc(value)}"${extra}>${label}</button>`;
+  }
+
+  _stepper(k, value, min, max, step, label, less, more, after = "") {
+    return `<div class="pf-stepper">
+        <button class="round press" data-pf="step" data-k="${k}" data-d="${-step}" aria-label="${less}">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
+        <input class="pf-input" type="number" inputmode="numeric" min="${min}" max="${max}" data-pf-in="${k}" value="${Number.isFinite(value) ? value : ""}" aria-label="${label}">
+        <button class="round press" data-pf="step" data-k="${k}" data-d="${step}" aria-label="${more}">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
+        ${after}
+      </div>`;
+  }
+
+  _weekdayChips(shown, withAny) {
+    const days = WD_SHORT.map((label, n) => this._chip(shown.includes(n), "wd", n, label, ' style="min-width:48px;justify-content:center"')).join("");
+    const work = shown.length === WORKDAYS.length && WORKDAYS.every((n) => shown.includes(n));
+    return `<div class="pf-chips" role="group" aria-label="Wochentage">${withAny ? this._chip(!shown.length, "wd", "", "Egal") : ""}${days}<span class="pf-gap"></span>${this._chip(
+      work,
+      "wd",
+      "work",
+      "Mo–Fr"
+    )}</div>`;
   }
 
   _editor() {
@@ -884,49 +1206,157 @@ class PflegeView {
     const onDemand = d.rhythm === "on_demand";
     const set = (k, v, label, on) => this._chip(on, "set", v, label, ` data-k="${k}"`);
     const today = this._today();
+    const icon = p.icon || DEFAULT_ICON;
 
-    const cats = [...new Set(this._tasks().map((x) => x.category))].map((c) => `<option value="${esc(c)}"></option>`).join("");
-    const rhythms = RHYTHMS.map(([k, label]) => set("rhythm", k, label, d.rhythm === k)).join("");
-    let when = "";
-    if (weekly || monthly) {
-      const shown = p.weekdays;
-      const days = WD_SHORT.map((label, n) => this._chip(shown.includes(n), "wd", n, label)).join("");
-      const work = shown.length === WORKDAYS.length && WORKDAYS.every((n) => shown.includes(n));
-      when += `<div class="pf-label">${weekly ? "Wochentage" : "Nur an bestimmten Wochentagen?"}</div>
-        <div class="pf-chips" role="group" aria-label="Wochentage">${monthly ? this._chip(!shown.length, "wd", "", "Egal") : ""}${days}<span class="pf-gap"></span>${this._chip(work, "wd", "work", "Mo–Fr")}</div>`;
-    }
+    // Symbol
+    const used = [...new Set(this._tasks().map((x) => x.icon).filter(Boolean))];
+    const icons = [...ICON_CHOICES, ...used.filter((i) => !ICON_CHOICES.includes(i))]
+      .map((i) => `<button class="pf-icon press${i === p.icon ? " on" : ""}" data-pf="icon" data-v="${esc(i)}" aria-label="${esc(i)}"><ha-icon icon="${esc(i)}"></ha-icon></button>`)
+      .join("");
+    const iconPicker = st.icons
+      ? `<div class="pf-sec">
+          <div class="pf-icons" role="group" aria-label="Symbol">${icons}</div>
+          <label class="pf-field"><span class="pf-label">Anderes Symbol (Name aus Material Design Icons)</span>
+            <input class="pf-input" data-pf-in="icon" value="${esc(d.icon || "")}" placeholder="mdi:broom" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        </div>`
+      : "";
+
+    // Grundfelder
+    let basics = `<div class="pf-field"><span class="pf-label">Rhythmus</span>
+        <div class="pf-chips" role="group" aria-label="Rhythmus">${PF_RHYTHMS.map(([k, label]) => set("rhythm", k, label, k === "monthly" ? monthly : d.rhythm === k)).join("")}</div></div>`;
+    if (monthly)
+      basics += `<div class="pf-field"><span class="pf-label">Wie oft</span>
+        <div class="pf-chips" role="group" aria-label="Wie oft">${PF_MONTHLY.map(([k, label]) => set("rhythm", k, label, d.rhythm === k)).join("")}</div></div>`;
+    if (weekly) basics += `<div class="pf-field"><span class="pf-label">An welchen Tagen</span>${this._weekdayChips(p.weekdays, false)}</div>`;
     if (d.rhythm === "biweekly") {
       const week = isoWeek(today);
-      when += `<div class="pf-label">Kalenderwoche</div>
+      basics += `<div class="pf-field"><span class="pf-label">Kalenderwoche</span>
         <div class="pf-chips" role="group" aria-label="Kalenderwoche">${set("week_parity", "even", "Gerade", (d.week_parity || "even") === "even")}${set(
           "week_parity",
           "odd",
           "Ungerade",
           d.week_parity === "odd"
-        )}<span class="note pf-inline">Diese Woche ist KW ${week} (${week % 2 ? "ungerade" : "gerade"}).</span></div>`;
+        )}<span class="note pf-inline">Diese Woche ist KW ${week} (${week % 2 ? "ungerade" : "gerade"}).</span></div></div>`;
     }
-    if (!onDemand) {
-      when += `<div class="pf-label">Tageszeit</div>
-        <div class="pf-chips" role="group" aria-label="Tageszeit">${TOD_CHOICES.map(([k, label]) => set("time_of_day", k, label, (d.time_of_day || "") === k)).join("")}</div>
-        <label class="pf-field"><span class="pf-label">Erstmals fällig ab</span>
-          <span class="pf-inline-row"><input class="pf-input pf-date" type="date" data-pf-in="start" value="${esc(d.start || "")}" min="${today}">
-          ${d.start ? `<button class="action press pf-small" data-pf="set" data-k="start" data-v="">Ohne</button>` : ""}</span></label>`;
-      when += this._calendarField(d);
-    }
-
+    if (onDemand)
+      basics += `<div class="pf-next"><span>Erscheint als Kachel auf der Karte und als Knopf in Home Assistant. Wer ihn drückt, legt den Termin an.</span></div>`;
+    else
+      basics += `<div class="pf-field"><span class="pf-label">Tageszeit</span>
+        <div class="pf-chips" role="group" aria-label="Tageszeit">${TOD_CHOICES.map(([k, label]) => set("time_of_day", k, label, (d.time_of_day || "") === k)).join("")}</div></div>`;
+    basics += `<div class="pf-field"><span class="pf-label">Dauer</span>${this._stepper(
+      "duration",
+      d.duration,
+      1,
+      MAX_DURATION,
+      5,
+      "Minuten",
+      "5 Minuten weniger",
+      "5 Minuten mehr",
+      `<span class="sub" data-pf-points>${this._pointsText(p.duration)}</span>`
+    )}</div>`;
+    const who = this._who(d);
     const persons = this._persons();
-    const eligible = d.eligible || [];
-    const elig = this._chip(!eligible.length, "elig", "", "Alle") +
-      persons.map((x) => this._chip(eligible.includes(x.id), "elig", x.id, `<i style="background:${esc(x.color)}"></i>${esc(x.name)}`)).join("");
-    const fixed = this._chip(!d.default_assignee, "set", "", "Niemand fest", ' data-k="default_assignee"') +
-      persons.map((x) => this._chip(d.default_assignee === x.id, "set", x.id, `<i style="background:${esc(x.color)}"></i>${esc(x.name)}`, ' data-k="default_assignee"')).join("");
-    const whoNote = d.default_assignee
-      ? `Sie landet immer bei ${esc(this._personName(d.default_assignee))}.`
-      : "Die Automatik verteilt sie an jemanden, der infrage kommt.";
+    const people =
+      this._chip(who.kind === "all", "who", "", "Alle") +
+      persons
+        .map((x) => this._chip(who.kind !== "all" && who.ids.includes(x.id), "who", x.id, `<i style="background:${esc(x.color)}"></i>${esc(x.name)}`))
+        .join("");
+    basics += `<div class="pf-field"><span class="pf-label">Wer macht es</span>
+        <div class="pf-chips" role="group" aria-label="Wer macht es">${people}</div>
+        <span class="note">${esc(this._whoNote(d))}</span></div>`;
 
+    return `
+      <div class="pf-ehead">
+        <button class="pf-back press" data-pf="back">${glyph(GLYPHS.back, { size: 18, stroke: 2 })}Alle Aufgaben</button>
+        <h2 class="grow">${st.create ? "Neue Aufgabe" : "Aufgabe bearbeiten"}</h2>
+      </div>
+      <div class="pf-sec pf-hero">
+        <button class="pf-iconbtn press" data-pf="icons" aria-expanded="${st.icons}" aria-label="Symbol ändern"><ha-icon icon="${esc(icon)}" data-pf-iconprev></ha-icon></button>
+        <div class="pf-hero-text">
+          <input class="pf-input pf-big" data-pf-in="name" value="${esc(d.name || "")}" maxlength="80" placeholder="Name der Aufgabe" aria-label="Name der Aufgabe" autocomplete="off" enterkeyhint="done">
+          <p class="pf-sentence" data-pf-sentence>${esc(this._sentence(p))}</p>
+          <p class="pf-nextline" data-pf-next>${this._nextText(p, t)}</p>
+        </div>
+      </div>
+      ${iconPicker}
+      <div class="pf-move" data-pf-move ${this._moveText(p, t) ? "" : "hidden"}>${esc(this._moveText(p, t))}</div>
+      <div class="pf-sec pf-basics">${basics}</div>
+      <div class="pf-sec pf-more">
+        <button class="pf-more-head" data-pf="more" aria-expanded="${st.more}">
+          <span class="pf-more-title">Mehr Einstellungen</span><span class="pf-more-sum" data-pf-moresum>${esc(this._moreSum(p))}</span>
+          ${glyph(GLYPHS.chevron, { size: 16, stroke: 2.4 })}
+        </button>
+        ${st.more ? this._moreFields(d, p, t) : ""}
+      </div>
+      <div class="pf-foot" data-pf-foot>${this._foot()}</div>`;
+  }
+
+  _moreFields(d, p, t) {
+    const st = this.st;
+    const today = this._today();
+    const onDemand = d.rhythm === "on_demand";
+    const row = (label, html, id = "") =>
+      `${id ? `<label class="pf-label" for="${id}">${label}</label>` : `<span class="pf-label">${label}</span>`}<div class="pf-cell">${html}</div>`;
+    const cats = [...new Set(this._tasks().map((x) => x.category))].map((c) => `<option value="${esc(c)}"></option>`).join("");
+    const areas = ((st.cat && st.cat.areas) || [])
+      .map((a) => `<option value="${esc(a.id)}"${d.area === a.id ? " selected" : ""}>${esc(a.name)}</option>`)
+      .join("");
+    let html = row(
+      "Kategorie",
+      `<input id="pf-f-category" class="pf-input" data-pf-in="category" list="pf-cats" value="${esc(d.category || "")}" placeholder="${DEFAULT_CATEGORY}" autocomplete="off"><datalist id="pf-cats">${cats}</datalist>`,
+      "pf-f-category"
+    );
+    html += row("Raum", `<select id="pf-f-area" class="pf-input" data-pf-in="area"><option value="">Kein Raum</option>${areas}</select>`, "pf-f-area");
+    html += row(
+      "Aufschieben höchstens",
+      this._stepper("max_postpone_days", d.max_postpone_days, 0, MAX_POSTPONE, 1, "Tage aufschieben", "Einen Tag weniger", "Einen Tag mehr", `<span class="sub">Tage</span>`)
+    );
+    html += row(
+      "Zeit dafür",
+      this._stepper("deadline_days", d.deadline_days, 0, MAX_DEADLINE, 1, "Tage Zeit", "Einen Tag weniger", "Einen Tag mehr", `<span class="sub">Tage</span>`) +
+        `<div class="note" data-pf-deadline>${esc(this._deadlineText(p))}</div>`
+    );
+    if (!onDemand) {
+      html += row("Nur an Tagen mit Termin", this._calendarField(d));
+      html += row(
+        "Erstmals fällig ab",
+        `<span class="pf-inline-row"><input id="pf-f-start" class="pf-input pf-date" type="date" data-pf-in="start" value="${esc(d.start || "")}" min="${today}">
+          ${d.start ? `<button class="action press pf-small" data-pf="set" data-k="start" data-v="">Ohne</button>` : ""}</span>`,
+        "pf-f-start"
+      );
+    }
+    if (d.rhythm in MONTHS_OF) html += row("Nur an bestimmten Wochentagen", this._weekdayChips(p.weekdays, true));
+    html += row(
+      "Eigene Pflicht",
+      d.default_assignee
+        ? `<div class="pf-switchrow"><button class="pf-switch" role="switch" aria-checked="${p.own_duty}" data-pf="own" aria-label="Eigene Pflicht"></button>
+            <span class="note">${esc(this._ownText(p))}</span></div>`
+        : `<div class="note pf-pad">Nur möglich, wenn genau eine Person sie macht.</div>`
+    );
+    html += row("Danach", this._thenField(p, t));
+    html += row(
+      "Notiz",
+      `<input id="pf-f-hint" class="pf-input" data-pf-in="trigger_hint" value="${esc(d.trigger_hint || "")}" maxlength="200" placeholder="z. B. was sie auslöst" autocomplete="off">`,
+      "pf-f-hint"
+    );
+    html += row(
+      "Aktiv",
+      `<div class="pf-switchrow"><button class="pf-switch" role="switch" aria-checked="${!!d.active}" data-pf="active" aria-label="Aktiv"></button>
+        <span class="note">Pausierte Aufgaben bekommen keine neuen Termine.</span></div>`
+    );
+    const stats = t
+      ? [t.last_done ? `Zuletzt erledigt ${shortDate(t.last_done)}` : "Noch nie erledigt", t.open ? `${t.open} offen` : "", t.waiting ? `${t.waiting} wartet` : ""]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    return `<div class="pf-grid">${html}</div>
+      ${t ? `<div class="note pf-idnote">${esc(stats)}. ID ${esc(t.id)}: bleibt beim Umbenennen, z. B. für Automationen.</div>` : ""}`;
+  }
+
+  _thenField(p, t) {
     const byId = new Map(this._tasks().map((x) => [x.id, x]));
     const after = t ? t.after.map((id) => (byId.get(id) || { name: id }).name) : [];
-    const thenRows = p.then
+    const rows = p.then
       .map((id) => {
         const x = byId.get(id) || { id, name: id };
         return `<div class="pf-then"><span class="ticon" aria-hidden="true">${this.card._icon(x)}</span>
@@ -963,126 +1393,91 @@ class PflegeView {
               : "Bis dahin warten sie unter „Als Nächstes“ und kommen dann von selbst."
         }</div>`;
     }
-
-    const areas = ((st.cat && st.cat.areas) || [])
-      .map((a) => `<option value="${esc(a.id)}"${d.area === a.id ? " selected" : ""}>${esc(a.name)}</option>`)
-      .join("");
-    const stats = t
-      ? [t.last_done ? `zuletzt erledigt ${shortDate(t.last_done)}` : "noch nie erledigt", t.open ? `${t.open} offen` : "", t.waiting ? `${t.waiting} wartet` : ""]
-          .filter(Boolean)
-          .join(" · ")
-      : "";
-    const title = st.create ? "Neue Aufgabe" : "Aufgabe bearbeiten";
-    const icon = p.icon || DEFAULT_ICON;
-    const used = [...new Set(this._tasks().map((x) => x.icon).filter(Boolean))];
-    const icons = [...ICON_CHOICES, ...used.filter((i) => !ICON_CHOICES.includes(i))]
-      .map((i) => `<button class="pf-icon press${i === p.icon ? " on" : ""}" data-pf="icon" data-v="${esc(i)}" aria-label="${esc(i)}"><ha-icon icon="${esc(i)}"></ha-icon></button>`)
-      .join("");
-
-    return `
-      <div class="pf-ehead">
-        <button class="pf-back press" data-pf="back">${glyph(GLYPHS.back, { size: 18, stroke: 2 })}Alle Aufgaben</button>
-        <h2 class="grow">${title}</h2>
-      </div>
-      <div class="pf-sec">
-        <div class="pf-top">
-          <button class="pf-iconbtn press" data-pf="icons" aria-expanded="${st.icons}" aria-label="Symbol ändern"><ha-icon icon="${esc(icon)}" data-pf-iconprev></ha-icon></button>
-          <label class="pf-field grow"><span class="pf-label">Name</span>
-            <input class="pf-input pf-big" data-pf-in="name" value="${esc(d.name || "")}" maxlength="80" autocomplete="off" enterkeyhint="done"></label>
-        </div>
-        ${
-          st.icons
-            ? `<div class="pf-icons" role="group" aria-label="Symbol">${icons}</div>
-              <label class="pf-field"><span class="pf-label">Anderes Symbol (Name aus Material Design Icons)</span>
-                <input class="pf-input" data-pf-in="icon" value="${esc(d.icon || "")}" placeholder="mdi:broom" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`
-            : ""
-        }
-        <label class="pf-field"><span class="pf-label">Kategorie</span>
-          <input class="pf-input" data-pf-in="category" list="pf-cats" value="${esc(d.category || "")}" placeholder="${DEFAULT_CATEGORY}" autocomplete="off"></label>
-        <datalist id="pf-cats">${cats}</datalist>
-      </div>
-      <div class="pf-sec">
-        <h3>Wann</h3>
-        <div class="pf-label">Rhythmus</div>
-        <div class="pf-chips" role="group" aria-label="Rhythmus">${rhythms}</div>
-        ${when}
-        <div class="pf-label">Aufschieben höchstens</div>
-        <div class="pf-stepper">
-          <button class="round press" data-pf="step" data-k="max_postpone_days" data-d="-1" aria-label="Einen Tag weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
-          <input class="pf-input" type="number" inputmode="numeric" min="0" max="${MAX_POSTPONE}" data-pf-in="max_postpone_days" value="${Number.isFinite(d.max_postpone_days) ? d.max_postpone_days : ""}" aria-label="Tage">
-          <button class="round press" data-pf="step" data-k="max_postpone_days" data-d="1" aria-label="Einen Tag mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
-          <span class="sub">Tage</span>
-        </div>
-        <div class="pf-label">Zeit dafür</div>
-        <div class="pf-stepper">
-          <button class="round press" data-pf="step" data-k="deadline_days" data-d="-1" aria-label="Einen Tag weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
-          <input class="pf-input" type="number" inputmode="numeric" min="0" max="${MAX_DEADLINE}" data-pf-in="deadline_days" value="${Number.isFinite(d.deadline_days) ? d.deadline_days : ""}" aria-label="Tage Zeit">
-          <button class="round press" data-pf="step" data-k="deadline_days" data-d="1" aria-label="Einen Tag mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
-          <span class="sub">Tage</span>
-        </div>
-        <div class="note" data-pf-deadline>${esc(this._deadlineText(p))}</div>
-        <div class="pf-next" data-pf-next>${this._nextText(p, t)}</div>
-      </div>
-      <div class="pf-sec">
-        <h3>Wer</h3>
-        <div class="pf-label">Kommt infrage</div>
-        <div class="pf-chips" role="group" aria-label="Kommt infrage">${elig}</div>
-        <div class="pf-label">Fest zuständig</div>
-        <div class="pf-chips" role="group" aria-label="Fest zuständig">${fixed}</div>
-        <div class="note">${whoNote}</div>
-        ${
-          d.default_assignee
-            ? `<div class="pf-switchrow">
-              <span class="grow">Eigene Pflicht<small>${esc(this._ownText(p))}</small></span>
-              <button class="pf-switch" role="switch" aria-checked="${p.own_duty}" data-pf="own" aria-label="Eigene Pflicht"></button>
-            </div>`
-            : ""
-        }
-      </div>
-      <div class="pf-sec">
-        <h3>Dauer</h3>
-        <div class="pf-stepper">
-          <button class="round press" data-pf="step" data-k="duration" data-d="-5" aria-label="5 Minuten weniger">${glyph(GLYPHS.minus, { size: 18, stroke: 2.2 })}</button>
-          <input class="pf-input" type="number" inputmode="numeric" min="1" max="${MAX_DURATION}" data-pf-in="duration" value="${Number.isFinite(d.duration) ? d.duration : ""}" aria-label="Minuten">
-          <button class="round press" data-pf="step" data-k="duration" data-d="5" aria-label="5 Minuten mehr">${glyph(GLYPHS.plus, { size: 18, stroke: 2.2 })}</button>
-          <span class="sub" data-pf-points>${this._pointsText(p.duration)}</span>
-        </div>
-      </div>
-      <div class="pf-sec">
-        <h3>Danach</h3>
+    return `<div class="pf-thenbox">
         ${after.length ? `<div class="note">Kommt selbst nach: ${esc(after.join(", "))}</div>` : ""}
-        ${thenRows}
-        <label class="pf-field"><span class="sr">Folgeaufgabe hinzufügen</span>
-          <select class="pf-input" data-pf-in="then-add"><option value="">+ Folgeaufgabe hinzufügen …</option>${options}</select></label>
-        ${p.then.length ? wait : `<div class="note">Folgeaufgaben werden fällig, wenn diese Aufgabe abgehakt ist, z. B. der nächste Arbeitsschritt.</div>`}
-      </div>
-      <div class="pf-sec">
-        <h3>Mehr</h3>
-        <label class="pf-field"><span class="pf-label">Raum</span>
-          <select class="pf-input" data-pf-in="area"><option value="">Kein Raum</option>${areas}</select></label>
-        <label class="pf-field"><span class="pf-label">Notiz, z. B. was sie auslöst</span>
-          <input class="pf-input" data-pf-in="trigger_hint" value="${esc(d.trigger_hint || "")}" maxlength="200" autocomplete="off"></label>
-        <div class="pf-switchrow">
-          <span class="grow">Aktiv<small>Pausierte Aufgaben bekommen keine neuen Termine.</small></span>
-          <button class="pf-switch" role="switch" aria-checked="${!!d.active}" data-pf="active" aria-label="Aktiv"></button>
-        </div>
-        ${t ? `<div class="note">${esc(stats)}. ID ${esc(t.id)}: bleibt beim Umbenennen, z. B. für Automationen.</div>` : ""}
-      </div>
-      <div class="pf-foot" data-pf-foot>${this._foot()}</div>`;
+        ${rows}
+        <label class="pf-field"><span class="sr">Folgeschritt hinzufügen</span>
+          <select class="pf-input" data-pf-in="then-add"><option value="">+ Folgeschritt hinzufügen …</option>${options}</select></label>
+        ${p.then.length ? wait : `<div class="note">Folgeschritte werden fällig, wenn diese Aufgabe abgehakt ist.</div>`}
+      </div>`;
   }
 
   _calendarField(d) {
     const cals = (this.st.cat && this.st.cat.calendars) || [];
-    const label = `<span class="pf-label">Nur an Tagen mit Termin im Kalender</span>`;
     if (!cals.length)
-      return `<div class="pf-field">${label}<div class="note">Zum Beispiel nur an Arbeitstagen. Den Kalender wählst du einmal unter Konfigurieren (Aufgabe bearbeiten), danach steht er hier für alle Aufgaben zur Auswahl.</div></div>`;
+      return `<div class="note pf-pad">Zum Beispiel nur an Arbeitstagen. Den Kalender wählst du einmal unter Konfigurieren (Aufgabe bearbeiten), danach steht er hier für alle Aufgaben zur Auswahl.</div>`;
     const options = cals.map((c) => `<option value="${esc(c.id)}"${d.day_calendar === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
     const note = d.day_calendar
       ? "An Tagen ohne Termin in diesem Kalender entsteht keine Aufgabe, z. B. im Urlaub."
       : "Weitere Kalender wählst du unter Konfigurieren (Aufgabe bearbeiten).";
-    return `<label class="pf-field">${label}
-        <select class="pf-input" data-pf-in="day_calendar"><option value="">Jeden Tag nach Rhythmus</option>${options}</select></label>
+    return `<select class="pf-input" data-pf-in="day_calendar" aria-label="Nur an Tagen mit Termin im Kalender"><option value="">Jeden Tag nach Rhythmus</option>${options}</select>
       <div class="note">${note}</div>`;
+  }
+
+  _whoNote(d) {
+    const who = this._who(d);
+    if (who.kind === "all") return "Alle können es machen. Die Automatik verteilt fair.";
+    if (who.kind === "share") return `Die Automatik verteilt auf ${this._names(who.ids, "und")}.`;
+    const name = this._personName(who.ids[0]);
+    const others = (d.eligible || []).filter((id) => id !== who.ids[0] && this._persons().some((x) => x.id === id));
+    let text = `Immer ${name}.`;
+    if (d.own_duty && d.default_assignee) text += ` Eigene Pflicht: zählt nur aufs Wochenziel von ${name}.`;
+    if (d.default_assignee && others.length) text += ` Abgeben geht auch an ${this._names(others)}.`;
+    return text;
+  }
+
+  // Der Kurzsatz oben im Formular
+  _sentence(p) {
+    let rhythm = RHYTHM_LABEL[p.rhythm] || p.rhythm;
+    const days = p.weekdays || [];
+    if (p.rhythm === "weekly" || p.rhythm === "biweekly") rhythm += ` ${days.length === 7 ? "jeden Tag" : weekdaysText(days)}`;
+    else if (p.rhythm in MONTHS_OF && days.length) rhythm += `, nur ${weekdaysText(days)}`;
+    const parts = [rhythm];
+    if (p.rhythm !== "on_demand" && p.time_of_day) parts.push(TIMES[p.time_of_day]);
+    if (Number.isFinite(p.duration)) parts.push(`${p.duration} min`);
+    const who = this._who(p);
+    parts.push(who.kind === "all" ? "für alle" : who.kind === "fix" ? `immer ${this._names(who.ids)}` : this._names(who.ids));
+    let text = `${parts.join(", ")}.`;
+    if (p.deadline_days === 1) text += " Zeit bis zum nächsten Tag.";
+    else if (p.deadline_days > 1) text += ` ${p.deadline_days} Tage Zeit.`;
+    if (p.day_calendar) {
+      const cal = ((this.st.cat && this.st.cat.calendars) || []).find((c) => c.id === p.day_calendar);
+      text += ` Nur an Tagen mit Termin in „${cal ? cal.name : p.day_calendar}“.`;
+    }
+    if (p.own_duty) text += " Eigene Pflicht.";
+    if (p.then.length) text += ` Danach: ${p.then.map((id) => (this._task(id) || { name: id }).name).join(", ")}.`;
+    if (!p.active) text += " Pausiert.";
+    return text;
+  }
+
+  // Zusammenfassung neben „Mehr Einstellungen“
+  _moreSum(p) {
+    const x = [p.category];
+    const area = ((this.st.cat && this.st.cat.areas) || []).find((a) => a.id === p.area);
+    if (area) x.push(area.name);
+    if (p.max_postpone_days === 0) x.push("nicht aufschiebbar");
+    if (p.deadline_days > 0) x.push("Zeit dafür");
+    if (p.day_calendar) x.push("nur an Tagen mit Termin");
+    if (p.start && p.start > this._today()) x.push(`ab ${shortDate(p.start)}`);
+    if (p.own_duty) x.push("eigene Pflicht");
+    if (p.then.length) x.push(plural(p.then.length, "Folgeschritt", "Folgeschritte"));
+    if (p.trigger_hint) x.push("Notiz");
+    if (!p.active) x.push("pausiert");
+    return x.join(" · ");
+  }
+
+  // Hinweis, wenn die Aufgabe nach dem Speichern woanders steht
+  _moveText(p, t) {
+    const st = this.st;
+    const label = PF_TAB_LABEL[tabOf(p.rhythm)];
+    if (st.mode === "p" && st.person) {
+      const name = this._personName(st.person);
+      const has = this._who(p).ids.includes(st.person);
+      if (st.create) return has ? `Neue Aufgabe für ${name}.` : `Neue Aufgabe: Sie steht nach dem Speichern nicht bei ${name}.`;
+      return t && this._who(t).ids.includes(st.person) && !has ? `Nach dem Speichern steht die Aufgabe nicht mehr bei ${name}.` : "";
+    }
+    if (st.create) return `Neue Aufgabe: Sie erscheint nach dem Speichern im Reiter „${label}“.`;
+    return t && tabOf(t.rhythm) !== tabOf(p.rhythm) ? `Nach dem Speichern steht die Aufgabe im Reiter „${label}“.` : "";
   }
 
   _deadlineText(p) {
@@ -1109,22 +1504,22 @@ class PflegeView {
   }
 
   _nextText(p, t) {
-    const icon = glyph(GLYPHS.calendar, { size: 17 });
+    const icon = glyph(GLYPHS.calendar, { size: 16, stroke: 2 });
     const today = this._today();
     let text;
     if (!p.active) text = "Pausiert: Es entstehen keine neuen Termine.";
     else if (p.rhythm === "on_demand")
-      text = t && t.after.length ? "Kommt als Folgeaufgabe, außerdem über den Knopf oder die Kachel." : "Bei Bedarf: über die Kachel auf der Karte, den Knopf oder eine Automation.";
+      text = t && t.after.length ? "Kommt als Folgeschritt, außerdem über den Knopf oder die Kachel." : "Kein fester Termin, nur bei Bedarf.";
     else {
       const next = nextDue({ ...p, last_done: t ? t.last_done : null }, today, this.st.cat);
-      const when = next && (dayNum(next) - dayNum(today) === 1 ? "morgen" : longDate(next));
+      const when = next && (dayNum(next) - dayNum(today) === 1 ? `morgen, ${longDate(next)}` : longDate(next));
       if (!next) text = "Kein Termin im nächsten Jahr.";
       else if (p.rhythm in MONTHS_OF && !(t && t.last_done) && !p.start)
-        text = `Nächster Termin nach Plan: ${when}, weil sie noch nie erledigt wurde. Später geht mit „Erstmals fällig ab“.`;
-      else text = `Nächster Termin nach Plan: ${when}.`;
+        text = `Nächster Termin: ${when}, weil sie noch nie erledigt wurde. Später geht mit „Erstmals fällig ab“.`;
+      else text = `Nächster Termin: ${when}.`;
       if (p.day_calendar) {
         const cal = ((this.st.cat && this.st.cat.calendars) || []).find((c) => c.id === p.day_calendar);
-        text += cal && cal.days ? " Nur an Tagen mit Termin im Kalender." : " Den Kalender kann Hausmanager gerade nicht lesen, bis dahin gilt jeder Tag.";
+        if (!(cal && cal.days)) text += " Den Kalender kann Hausmanager gerade nicht lesen, bis dahin gilt jeder Tag.";
       }
       if (t && t.open) text += " Gerade steht noch einer offen.";
     }
@@ -1165,6 +1560,27 @@ class PflegeView {
     save.textContent = st.busy ? "Speichere …" : st.create ? "Anlegen" : "Speichern";
   }
 
+  // Kurzsatz, nächster Termin, Hinweis und Zusammenfassung folgen jeder Eingabe, ohne das Formular neu zu zeichnen
+  _renderLive() {
+    const st = this.st;
+    if (!st || !st.draft) return;
+    const p = this._payload(st.draft);
+    const t = st.create ? null : this._task(st.sel);
+    const q = (sel) => this.slot.querySelector(sel);
+    if (q("[data-pf-sentence]")) q("[data-pf-sentence]").textContent = this._sentence(p);
+    if (q("[data-pf-next]")) q("[data-pf-next]").innerHTML = this._nextText(p, t);
+    if (q("[data-pf-moresum]")) q("[data-pf-moresum]").textContent = this._moreSum(p);
+    if (q("[data-pf-deadline]")) q("[data-pf-deadline]").textContent = this._deadlineText(p);
+    if (q("[data-pf-points]")) q("[data-pf-points]").textContent = this._pointsText(p.duration);
+    const move = q("[data-pf-move]");
+    if (move) {
+      const text = this._moveText(p, t);
+      move.textContent = text;
+      move.hidden = !text;
+    }
+    this._renderFoot();
+  }
+
   _renderConfirm() {
     const st = this.st;
     const box = this.slot.querySelector("[data-pf-confirm]");
@@ -1188,7 +1604,7 @@ class PflegeView {
       const by = t.after.map((id) => (this._task(id) || { name: id }).name);
       head = `„${t.name}“ löschen?`;
       text = `Offene Termine fallen weg. Erledigtes und Punkte bleiben.${
-        by.length ? ` Sie fällt auch als Folgeaufgabe aus „${by.join("“, „")}“.` : ""
+        by.length ? ` Sie fällt auch als Folgeschritt aus „${by.join("“, „")}“.` : ""
       }${t.rhythm === "on_demand" ? " Ihr Knopf verschwindet." : ""} Soll sie nur eine Zeit lang nicht anfallen, ist Pausieren besser.`;
       buttons = `<button class="action press" data-pf="confirm-no">Abbrechen</button>
         ${t.active ? `<button class="action press" data-pf="confirm-pause">Pausieren</button>` : ""}
@@ -1228,6 +1644,19 @@ class PflegeView {
     } else next();
   }
 
+  // Nach einem Wechsel von Reiter, Person oder Ansicht: eine unveränderte Aufgabe, die dort nicht steht, schließen
+  _switched() {
+    const st = this.st;
+    st.query = "";
+    const search = this.slot.querySelector('[data-pf-in="query"]');
+    if (search) search.value = "";
+    if (st.draft && !st.create && !this._dirty() && !this._visible(st.sel)) this._deselect();
+    else {
+      this._renderList();
+      this._renderLive();
+    }
+  }
+
   _onClick(e) {
     const el = e.target.closest("[data-pf]");
     const st = this.st;
@@ -1247,9 +1676,30 @@ class PflegeView {
       case "back":
         this._leave(() => this._deselect());
         break;
-      case "filter":
-        st.filter = v;
+      case "mode": {
+        if (st.mode === v && !st.query.trim()) return;
+        st.mode = v;
+        // Die offene Aufgabe bleibt im Blick: ihr Reiter bzw. eine Person, die sie macht
+        const t = st.draft && !st.create ? this._task(st.sel) : null;
+        if (t && v === "r") st.tab = tabOf(t.rhythm);
+        if (t && v === "p" && !this._who(t).ids.includes(st.person)) st.person = this._who(t).ids[0] || st.person;
+        this._switched();
+        break;
+      }
+      case "tab":
+        st.tab = v;
+        this._switched();
+        break;
+      case "person":
+        st.person = v;
+        this._switched();
+        break;
+      case "group":
+        st.open[v] = !this._isOpen(v);
         this._renderList();
+        break;
+      case "profile":
+        this.card._openProfile(v);
         break;
       case "toggle":
         this._toggle(v);
@@ -1260,14 +1710,16 @@ class PflegeView {
       case "wd":
         this._toggleWeekday(v);
         break;
+      case "who":
+        this._togglePerson(v);
+        break;
       case "own":
         if (!d) return;
         d.own_duty = !d.own_duty;
         this._renderEdit(true);
         break;
-      case "elig":
-        if (!d) return;
-        d.eligible = !v ? [] : d.eligible.includes(v) ? d.eligible.filter((x) => x !== v) : [...d.eligible, v];
+      case "more":
+        st.more = !st.more;
         this._renderEdit(true);
         break;
       case "icons":
@@ -1346,6 +1798,8 @@ class PflegeView {
     if (!el || !st) return;
     const k = el.dataset.pfIn;
     if (k === "query") {
+      // Nur beim Tippen: „change“ kommt beim Verlassen des Feldes, und neu gezeichnete Reiter verlören den Klick
+      if (changed) return;
       st.query = el.value;
       this._renderList();
       return;
@@ -1368,15 +1822,9 @@ class PflegeView {
         break;
       }
       case "duration":
-        d.duration = num(el.value);
-        this._updatePoints();
-        break;
       case "max_postpone_days":
-        d.max_postpone_days = num(el.value);
-        break;
       case "deadline_days":
-        d.deadline_days = num(el.value);
-        this._updateDeadline();
+        d[k] = num(el.value);
         break;
       case "day_calendar":
         d.day_calendar = el.value || null;
@@ -1384,7 +1832,6 @@ class PflegeView {
         return;
       case "start":
         d.start = el.value || null;
-        this._updateNext();
         break;
       case "area":
         d.area = el.value || null;
@@ -1404,12 +1851,7 @@ class PflegeView {
       default:
         return;
     }
-    this._renderFoot();
-  }
-
-  _updateDeadline() {
-    const el = this.slot.querySelector("[data-pf-deadline]");
-    if (el && this.st.draft) el.textContent = this._deadlineText(this._payload(this.st.draft));
+    this._renderLive();
   }
 
   _toggleWeekday(v) {
@@ -1429,23 +1871,34 @@ class PflegeView {
     this._renderEdit(true);
   }
 
-  _updatePoints() {
-    const el = this.slot.querySelector("[data-pf-points]");
-    if (el && this.st.draft) el.textContent = this._pointsText(this.st.draft.duration);
-  }
-
-  _updateNext() {
-    const el = this.slot.querySelector("[data-pf-next]");
-    const st = this.st;
-    if (el && st.draft) el.innerHTML = this._nextText(this._payload(st.draft), st.create ? null : this._task(st.sel));
+  // Wer macht es: alle, ein Teil (die Automatik verteilt) oder genau eine Person (immer sie)
+  _togglePerson(id) {
+    const d = this.st.draft;
+    if (!d) return;
+    const all = this._persons().map((p) => p.id);
+    const who = this._who(d);
+    let ids;
+    if (!id) ids = all;
+    else if (who.kind === "all") ids = all.filter((x) => x !== id);
+    else ids = who.ids.includes(id) ? who.ids.filter((x) => x !== id) : [...who.ids, id];
+    ids = all.filter((x) => ids.includes(x));
+    if (!ids.length) return;
+    if (ids.length === all.length) Object.assign(d, { eligible: [], default_assignee: null, own_duty: false });
+    else if (ids.length === 1) Object.assign(d, { eligible: [ids[0]], default_assignee: ids[0] });
+    else Object.assign(d, { eligible: ids, default_assignee: null, own_duty: false });
+    this._renderEdit(true);
   }
 
   _set(k, v) {
     const d = this.st.draft;
     if (!d) return;
     if (k === "rhythm") {
+      // „Monatlich“ steht für alle seltenen Rhythmen: die Feinheit bleibt
+      if (v === "monthly" && d.rhythm in MONTHS_OF) return;
+      const wasMonthly = d.rhythm in MONTHS_OF;
       d.rhythm = v;
       if ((v === "weekly" || v === "biweekly") && !(d.weekdays || []).length) d.weekdays = [0];
+      if (v in MONTHS_OF && !wasMonthly) d.weekdays = [];
     } else d[k] = v || null;
     this._renderEdit(true);
   }
@@ -1455,12 +1908,11 @@ class PflegeView {
     if (!d) return;
     const [min, max] = k === "duration" ? [1, MAX_DURATION] : k === "deadline_days" ? [0, MAX_DEADLINE] : [0, MAX_POSTPONE];
     const now = Number.isFinite(d[k]) ? d[k] : min;
-    d[k] = Math.max(min, Math.min(max, now + delta));
+    // Dauer in 5er-Schritten, aber von 1 und 3 Minuten aus erst auf 5
+    d[k] = Math.max(min, Math.min(max, k === "duration" && delta > 0 && now % 5 ? Math.ceil(now / 5) * 5 : now + delta));
     const input = this.slot.querySelector(`[data-pf-in="${k}"]`);
     if (input) input.value = d[k];
-    if (k === "duration") this._updatePoints();
-    if (k === "deadline_days") this._updateDeadline();
-    this._renderFoot();
+    this._renderLive();
   }
 
   _pick(id) {
@@ -1483,10 +1935,12 @@ class PflegeView {
     const st = this.st;
     this._clear();
     st.create = true;
+    const person = st.mode === "p" && !st.query.trim() ? st.person : null;
+    const rhythm = person ? "weekly" : TAB_RHYTHM[st.tab] || "weekly";
     const empty = {
-      name: "", category: DEFAULT_CATEGORY, icon: null, rhythm: "weekly", weekdays: [0], week_parity: null, time_of_day: null,
-      start: null, max_postpone_days: 3, deadline_days: 0, day_calendar: null, duration: 10, eligible: [], default_assignee: null,
-      own_duty: false, then: [], then_wait: 0,
+      name: "", category: DEFAULT_CATEGORY, icon: null, rhythm, weekdays: rhythm === "weekly" || rhythm === "biweekly" ? [0] : [], week_parity: null,
+      time_of_day: null, start: null, max_postpone_days: 3, deadline_days: 0, day_calendar: null, duration: 10,
+      eligible: person ? [person] : [], default_assignee: person, own_duty: false, then: [], then_wait: 0,
       area: null, trigger_hint: null, active: true,
     };
     st.draft = from ? { ...JSON.parse(JSON.stringify(from)), name: `${from.name} (Kopie)` } : empty;
@@ -1526,11 +1980,19 @@ class PflegeView {
     }
     if (!this.st) return;
     Object.assign(st, { busy: false, create: false, sel: res.task_id, base: JSON.stringify(p), seen: "", icons: false });
+    // Die Aufgabe bleibt sichtbar: im Reiter ihres Rhythmus, in ihrer Gruppe aufgeklappt
+    let moved = "";
+    if (st.mode === "r" && !st.query.trim() && tabOf(p.rhythm) !== st.tab) {
+      st.tab = tabOf(p.rhythm);
+      moved = PF_TAB_LABEL[st.tab];
+    }
+    st.open[p.active ? `c:${p.category}` : "_off"] = true;
+    const name = moved ? `„${p.name}“ steht jetzt unter ${moved}` : null;
     if (res.created) {
-      this.card._toast(`„${p.name}“ angelegt`, () => hass.callWS({ type: "hausmanager/task/remove", task_id: res.task_id }));
+      this.card._toast(name || `„${p.name}“ angelegt`, () => hass.callWS({ type: "hausmanager/task/remove", task_id: res.task_id }));
     } else {
       const old = this._payload(before);
-      this.card._toast(`„${p.name}“ gespeichert`, () => hass.callWS({ type: "hausmanager/task/save", task_id: res.task_id, task: old }));
+      this.card._toast(name || `„${p.name}“ gespeichert`, () => hass.callWS({ type: "hausmanager/task/save", task_id: res.task_id, task: old }));
     }
     const t = this._task(res.task_id);
     if (t && !res.created) st.seen = JSON.stringify(t);
@@ -1578,6 +2040,489 @@ class PflegeView {
     if (!this.st) return;
     this.card._toast(`„${t.name}“ gelöscht`);
     this._deselect();
+  }
+}
+
+// ------------------------------------------------------------------ Profil
+
+// Erfolge, Statistik und das eigene Profil. Für alle Benutzer: Name und Farbe ändert hier jede Person,
+// Anteile, Kalender und Regeln bleiben unter „Konfigurieren“.
+
+const SWATCHES = [
+  ["#1864ab", "Blau"],
+  ["#c2410c", "Orange"],
+  ["#2b8a3e", "Grün"],
+  ["#7b3fbf", "Lila"],
+  ["#0b7285", "Petrol"],
+  ["#a61e4d", "Beere"],
+  ["#8f6b00", "Senf"],
+  ["#4f5761", "Grau"],
+];
+// Level L beginnt bei L(L+1)/2 - 1 Sternen, wie in der Integration
+const levelStart = (level) => (level * (level + 1)) / 2 - 1;
+
+class ProfilView {
+  constructor(card, slot) {
+    this.card = card;
+    this.slot = slot;
+    this.st = null;
+    this._unsub = null;
+    slot.addEventListener("click", (e) => this._onClick(e));
+    slot.addEventListener("input", (e) => this._onInput(e));
+    slot.addEventListener("keydown", (e) => this._onKey(e));
+    slot.addEventListener("mouseover", (e) => this._onHover(e));
+    slot.addEventListener("focusin", (e) => this._onHover(e));
+  }
+
+  get isOpen() {
+    return !!this.st;
+  }
+
+  async show(personId = null) {
+    if (!this.card._hass) return;
+    if (this.st) {
+      if (personId) this._choose(personId);
+      return;
+    }
+    this.st = { data: null, error: "", who: personId, hover: null, name: null, busy: false, shown: false };
+    // Danach geht der Fokus zurück, z. B. in die Pflege, damit Escape dort weiter wirkt
+    this._return = this.card._pflege && this.card._pflege.isOpen ? this.card._pflege.slot.querySelector(".pf") : null;
+    this._render();
+    try {
+      const unsub = await this.card._hass.connection.subscribeMessage((data) => this._onData(data), {
+        type: "hausmanager/profiles/subscribe",
+      });
+      if (this.st) this._unsub = unsub;
+      else Promise.resolve(unsub()).catch(() => {});
+    } catch (err) {
+      if (!this.st) return;
+      this.st.error = this.card._errorText(err);
+      this._render();
+    }
+  }
+
+  hide() {
+    if (this._unsub) {
+      const unsub = this._unsub;
+      this._unsub = null;
+      Promise.resolve(unsub()).catch(() => {});
+    }
+    this.st = null;
+    this.slot.innerHTML = "";
+    const back = this._return;
+    this._return = null;
+    if (back && back.isConnected) back.focus({ preventScroll: true });
+  }
+
+  _onData(data) {
+    const st = this.st;
+    if (!st) return;
+    st.data = data;
+    st.error = data && data.loaded ? "" : "Hausmanager ist gerade nicht geladen.";
+    const persons = this._persons();
+    if (!persons.some((p) => p.id === st.who)) st.who = this._mine() || (persons[0] || {}).id || null;
+    this._render();
+  }
+
+  _persons() {
+    return (this.st && this.st.data && this.st.data.persons) || [];
+  }
+
+  _person() {
+    return this._persons().find((p) => p.id === this.st.who) || null;
+  }
+
+  // Die Person des angemeldeten Benutzers, über die verknüpfte Person in Home Assistant
+  _mine() {
+    const hass = this.card._hass;
+    const uid = hass && hass.user && hass.user.id;
+    if (!uid || !hass.states) return null;
+    const p = this._persons().find((x) => {
+      const state = x.person_entity && hass.states[x.person_entity];
+      return state && state.attributes && state.attributes.user_id === uid;
+    });
+    return p ? p.id : null;
+  }
+
+  _choose(id) {
+    const st = this.st;
+    if (!st || st.who === id) return;
+    Object.assign(st, { who: id, hover: null, name: null });
+    this._render(true);
+  }
+
+  // ----------------------------------------------------------- Darstellung
+
+  _avatar(p, size) {
+    const inner = p.picture ? `<img src="${esc(p.picture)}" alt="">` : esc((p.name || "?").charAt(0).toUpperCase());
+    return `<span class="avatar pr-avatar" style="width:${size}px;height:${size}px;font-size:${Math.round(size * 0.42)}px" aria-hidden="true">${inner}</span>`;
+  }
+
+  _render(top = false) {
+    const st = this.st;
+    if (!st) return;
+    const root = this.slot.getRootNode();
+    const active = root.activeElement && this.slot.contains(root.activeElement) ? root.activeElement : null;
+    const focusKey = active && (active.dataset.prIn || (active.dataset.pr && `${active.dataset.pr}:${active.dataset.v || ""}`));
+    const caret = active && active.dataset.prIn ? [active.selectionStart, active.selectionEnd] : null;
+    const old = this.slot.querySelector(".pr-body");
+    const scroll = old && !top ? old.scrollTop : 0;
+    const p = st.data ? this._person() : null;
+    const c = paint(p ? p.color : FAMILY_COLOR, this.card._dark);
+    const tabs = this._persons()
+      .map(
+        (x) => `<button class="seg-btn${x.id === st.who ? " on" : ""}" role="tab" aria-selected="${x.id === st.who}" data-pr="who" data-v="${esc(x.id)}">
+          <i class="pf-dot" style="background:${esc(x.color)}"></i>${esc(x.name)}</button>`
+      )
+      .join("");
+    let body;
+    if (st.error) body = `<div class="notice">${esc(st.error)}</div>`;
+    else if (!p) body = `<div class="notice">Lade …</div>`;
+    else body = this._content(p);
+    const still = st.shown ? " still" : "";
+    st.shown = true;
+    this.slot.innerHTML = `
+      <div class="modal pf-modal${still}">
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="pf pr" role="dialog" aria-modal="true" aria-label="Profil" tabindex="-1" style="${laneStyle(c)}">
+          <header class="pf-head">
+            <div class="pf-title"><h2>Profil</h2></div>
+            <div class="seg pr-tabs" role="tablist" aria-label="Person">${tabs}</div>
+            <button class="round" data-pr="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
+          </header>
+          <div class="pr-body">${body}</div>
+        </div>
+      </div>`;
+    const scroller = this.slot.querySelector(".pr-body");
+    if (scroller) scroller.scrollTop = scroll;
+    // Nach dem Neuzeichnen bleibt der Fokus, wo er war, damit Tippen und Escape weitergehen
+    let target = null;
+    if (focusKey) {
+      target = active.dataset.prIn
+        ? this.slot.querySelector(`[data-pr-in="${focusKey}"]`)
+        : [...this.slot.querySelectorAll("[data-pr]")].find((el) => `${el.dataset.pr}:${el.dataset.v || ""}` === focusKey);
+    }
+    target = target || this.slot.querySelector(".pf");
+    if (target) target.focus({ preventScroll: true });
+    if (caret && target && target.setSelectionRange) target.setSelectionRange(caret[0], caret[1]);
+  }
+
+  _content(p) {
+    const data = this.st.data;
+    const t = THEMES[this.card._dark ? "dark" : "light"];
+    const name = this.st.name ?? p.name;
+
+    // Level über alle Sterne
+    const level = p.level || 1;
+    const from = levelStart(level);
+    const to = levelStart(level + 1);
+    const total = p.stars_total || 0;
+    const levelText = `${plural(total, "Stern", "Sterne")} insgesamt · noch ${to - total} bis Level ${level + 1}`;
+
+    // Diese Woche
+    const goal = p.week_goal || 0;
+    const full = Math.max(p.week_full || 0, goal);
+    const wk = p.week_points || 0;
+    let week;
+    if (goal) {
+      const left = goal - wk;
+      const text =
+        left > 0
+          ? `Noch ${plural(left, "Punkt", "Punkte")} bis zum Stern dieser Woche. Alles über ${full} Punkte geht in den Bonustopf.`
+          : `Ziel geschafft, der Stern ist sicher.${wk > full ? " Jeder weitere Punkt füllt den Bonustopf." : ` Ab ${full + 1} Punkten füllt sich der Bonustopf.`}`;
+      week = `
+        <div class="pr-big"><b>${wk}</b><span>von ${goal} Punkten</span></div>
+        <div class="pr-meter"><div style="width:${pct(wk, full)};background:var(--color)"></div><span class="pr-tick" style="left:${pct(goal, full)}" aria-hidden="true"></span></div>
+        <div class="pr-text">${esc(text)}</div>
+        <div class="pr-pot">
+          <div class="pr-pot-row"><b>Bonustopf</b><span class="muted">${p.bonus_pot} von ${goal} Punkten</span></div>
+          <div class="bar thin"><div style="width:${pct(p.bonus_pot, goal)};background:var(--gold)"></div></div>
+          <div class="note">${
+            p.bonus_capped
+              ? "Für diese Woche ist das Bonus-Maximum erreicht."
+              : "Punkte über dem vollen Anteil wandern in den Topf. Ist ein ganzes Wochenziel drin, gibt es einen Bonusstern."
+          }</div>
+        </div>`;
+    } else {
+      week = `<div class="pr-big"><b>${wk}</b><span>Punkte</span></div><div class="pr-text muted">Diese Woche ohne Wochenziel.</div>`;
+    }
+
+    // Saison
+    const stars = p.stars || 0;
+    const gems = p.gems || 0;
+    const gemCells = GEMS.map((g, i) => {
+      const have = i < gems;
+      const [fill, stroke] = have ? GEM_PAINT[g] : [t.track, t.muted];
+      const at = (i + 1) * STARS_PER_GEM;
+      return `<div class="pr-gem${have ? " have" : ""}${i === gems ? " next" : ""}">
+          ${glyph(GLYPHS.gem, { size: 28, stroke: 1.2, fill, strokeColor: stroke })}
+          <span class="pr-gem-name">${g}</span><span class="pr-gem-at">${i >= 4 ? "mit Bonus" : `bei ${at}`}</span>
+          <span class="sr">${have ? "erreicht" : `bei ${at} Sternen`}</span></div>`;
+    }).join("");
+    const nextAt = (gems + 1) * STARS_PER_GEM;
+    const gemText =
+      gems < GEMS.length
+        ? `Nächster Edelstein: ${GEMS[gems]} bei ${nextAt} Sternen. Noch ${plural(nextAt - stars, "Stern", "Sterne")}.`
+        : "Alle Edelsteine dieser Saison gesammelt.";
+
+    // Erfolge
+    const hist = p.history || [];
+    const reached = hist.filter((w) => w.reached).length;
+    const tiles = [
+      [plural(p.streak || 0, "Woche", "Wochen"), "Ziel in Folge geschafft"],
+      [hist.length ? `${reached} von ${hist.length}` : "–", "Wochen mit Stern"],
+      [String(p.done || 0), "Aufgaben erledigt in dieser Saison"],
+      [p.done ? `${Math.round((100 * (p.on_time || 0)) / p.done)} %` : "–", "pünktlich erledigt"],
+    ]
+      .map(([v, l]) => `<div class="pr-tile"><b>${esc(v)}</b><span>${esc(l)}</span></div>`)
+      .join("");
+    const chest = (p.treasure || []).length
+      ? `<span class="pr-chest">${p.treasure
+          .map((g) => {
+            const [fill, stroke] = GEM_PAINT[g] || STAR_PAINT;
+            return `<span title="${esc(g)}">${glyph(GLYPHS.gem, { size: 20, stroke: 1.2, fill, strokeColor: stroke })}</span>`;
+          })
+          .join("")}</span> ${esc(p.treasure.join(", "))}`
+      : "noch leer. Nach Woche 26 kommt hier der Edelstein dieser Saison hinein.";
+
+    // Am häufigsten erledigt
+    const most = Math.max(1, ...(p.top || []).map((x) => x.count));
+    const top = (p.top || []).length
+      ? p.top
+          .map(
+            (x) => `<div class="pr-top">
+              <div class="pr-top-row"><span class="pr-top-name"><span class="ticon" aria-hidden="true">${this.card._icon(x)}</span>${esc(x.name)}</span><span class="muted">${x.count} ×</span></div>
+              <div class="bar thin"><div style="width:${pct(x.count, most)};background:var(--color)"></div></div></div>`
+          )
+          .join("")
+      : `<div class="pr-text muted">In dieser Saison noch nichts erledigt.</div>`;
+
+    // Profil verwalten
+    const known = SWATCHES.some(([hex]) => hex.toLowerCase() === String(p.color).toLowerCase());
+    const swatches = [...(known ? [] : [[p.color, "Bisherige Farbe"]]), ...SWATCHES]
+      .map(([hex, label]) => {
+        const on = hex.toLowerCase() === String(p.color).toLowerCase();
+        return `<button class="pr-swatch press${on ? " on" : ""}" data-pr="color" data-v="${esc(hex)}" aria-pressed="${on}" aria-label="${esc(label)}" style="background:${esc(hex)}"></button>`;
+      })
+      .join("");
+    const photo = p.picture
+      ? "Foto aus der Person in Home Assistant."
+      : p.person_entity
+        ? "Kein Foto, es wird der Anfangsbuchstabe gezeigt. Ein Foto bekommt die Person unter Einstellungen, Personen."
+        : "Kein Foto, es wird der Anfangsbuchstabe gezeigt.";
+    const nameChanged = name.trim() && name.trim() !== p.name;
+
+    return `
+      <div class="pr-wrap">
+        <section class="pr-card pr-hero">
+          ${this._avatar(p, 76)}
+          <div class="pr-hero-text">
+            <div class="pr-name">${esc(p.name)}</div>
+            <div class="pr-level"><span class="pr-lv">Level ${level}</span><span>${esc(levelText)}</span></div>
+            <div class="bar pr-lvbar"><div style="width:${pct(total - from, to - from)};background:var(--color)"></div></div>
+          </div>
+          <button class="pill press" data-pr="edit">Profil bearbeiten</button>
+        </section>
+        <div class="pr-grid">
+          <section class="pr-card"><h3 class="pr-h">Diese Woche</h3>${week}</section>
+          <section class="pr-card">
+            <h3 class="pr-h">Saison ${data.season} · Woche ${data.season_week} von ${data.season_weeks}</h3>
+            <div class="pr-big pr-stars">${glyph(GLYPHS.star, { size: 32, stroke: 1.2, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}<b>${stars}</b><span>${stars === 1 ? "Stern" : "Sterne"} in dieser Saison</span></div>
+            <div class="pr-gems" role="list" aria-label="Edelsteine dieser Saison">${gemCells}</div>
+            <div class="pr-text">${esc(gemText)}</div>
+            <div class="note">Wer jede Woche sein Ziel schafft, hat nach 24 Wochen den Amethyst. Topas und Diamant gibt es nur mit Bonussternen. Nach der Saison kommt der Edelstein in die Schatzkiste.</div>
+          </section>
+          <section class="pr-card">
+            <h3 class="pr-h">Erfolge</h3>
+            <div class="pr-tiles">${tiles}</div>
+            <div class="pr-chestline"><b>Schatzkiste:</b> ${chest}</div>
+            ${p.done_total ? `<div class="note">Insgesamt erledigt: ${p.done_total}.</div>` : ""}
+          </section>
+          <section class="pr-card pr-span2">${this._chart(p)}</section>
+          <section class="pr-card"><h3 class="pr-h">Am häufigsten erledigt</h3>${top}<div class="note">Zählt seit Beginn der Saison.</div></section>
+        </div>
+        <section class="pr-card" data-pr-manage>
+          <h3 class="pr-h">Profil verwalten</h3>
+          <div class="pf-grid">
+            <label class="pf-label" for="pr-name">Anzeigename</label>
+            <div class="pf-inline-row"><input id="pr-name" class="pf-input pr-nameinput" data-pr-in="name" value="${esc(name)}" maxlength="40" autocomplete="off" enterkeyhint="done">
+              <button class="action press pf-primary pf-small" data-pr="save-name" ${nameChanged && !this.st.busy ? "" : "disabled"}>Speichern</button></div>
+            <span class="pf-label">Farbe</span>
+            <div class="pr-swatches" role="group" aria-label="Farbe">${swatches}</div>
+            <span class="pf-label">Bild</span>
+            <div class="pr-text pf-pad">${esc(photo)}</div>
+            <span class="pf-label">Vorlieben</span>
+            <div class="pf-inline-row"><span class="pr-text">${p.prefs_rated} von ${plural(p.prefs_total, "Aufgabe", "Aufgaben")} bewertet</span>
+              <button class="action press pf-small" data-pr="prefs" ${p.prefs_total ? "" : "disabled"}>Bewerten</button></div>
+          </div>
+          <div class="note">Name und Farbe kann hier jeder ändern. Anteil, Kalender und Regeln bleiben unter „Konfigurieren“.</div>
+        </section>
+      </div>`;
+  }
+
+  // Punkte pro Woche: die Wochen dieser Saison und blass die laufende
+  _weeks(p) {
+    const weeks = (p.history || []).map((w) => ({ ...w, live: false }));
+    weeks.push({ week: this.st.data.week, points: p.week_points || 0, goal: p.week_goal || 0, reached: !!p.week_reached, live: true });
+    return weeks;
+  }
+
+  _describe(w) {
+    return `KW ${isoWeek(w.week)}${w.live ? " (läuft)" : ""}: ${plural(w.points, "Punkt", "Punkte")}${w.goal ? `, Ziel ${w.goal}` : ""}${
+      w.live || !w.goal ? "" : w.reached ? ", geschafft" : ", nicht geschafft"
+    }`;
+  }
+
+  _chart(p) {
+    const weeks = this._weeks(p);
+    const peak = Math.max(5, ...weeks.map((w) => Math.max(w.points, w.goal)));
+    const step = peak > 60 ? 20 : peak > 25 ? 10 : 5;
+    // Die mittlere Linie liegt auf einem glatten Wert
+    const max = Math.ceil((peak * 1.08) / (2 * step)) * 2 * step;
+    const h = (v) => Math.round((v / max) * 1000) / 10;
+    const hi = this.st.hover ?? Math.max(0, weeks.length - 2);
+    // Beschriftung jeder n-ten Woche: breit bis 13, schmal bis 7 Beschriftungen
+    const every = Math.ceil(weeks.length / 13);
+    const narrow = Math.ceil(weeks.length / 7);
+    const lines = [0, max / 2, max]
+      .map((v) => `<div class="pr-line" style="bottom:${h(v)}%"><span>${v}</span></div>`)
+      .join("");
+    const cols = weeks
+      .map(
+        (w, i) => `<button class="pr-col${i === hi ? " on" : ""}" data-pr="bar" data-v="${i}" aria-label="${esc(this._describe(w))}">
+          <span class="pr-bar${w.live ? " live" : ""}" style="height:${h(w.points)}%"></span>
+          ${w.goal ? `<span class="pr-goal" style="bottom:${h(w.goal)}%" aria-hidden="true"></span>` : ""}
+          ${!w.live && w.reached ? `<span class="pr-colstar" style="bottom:${h(Math.max(w.points, w.goal))}%" aria-hidden="true">${glyph(GLYPHS.star, { size: 15, stroke: 1.4, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}</span>` : ""}
+        </button>`
+      )
+      .join("");
+    const labels = weeks
+      .map((w, i) => {
+        const last = i === weeks.length - 1;
+        const shown = i % every === 0 || last;
+        return `<span class="${i % narrow === 0 || last ? "" : "minor"}">${shown ? `<span class="kw">KW </span>${isoWeek(w.week)}` : ""}</span>`;
+      })
+      .join("");
+    return `
+      <div class="pr-chart-head"><h3 class="pr-h">Punkte pro Woche</h3><span class="pr-readout" aria-live="polite" data-pr-readout>${esc(this._describe(weeks[hi]))}</span></div>
+      <div class="pr-plot">${lines}<div class="pr-cols">${cols}</div></div>
+      <div class="pr-xlabels">${labels}</div>
+      <div class="pr-legend">
+        <span><i style="background:var(--color)"></i>Punkte</span>
+        <span><i class="pr-legend-goal"></i>Wochenziel</span>
+        <span>${glyph(GLYPHS.star, { size: 13, stroke: 1.4, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}Ziel geschafft</span>
+        <span>Blasser Balken: laufende Woche</span>
+      </div>
+      ${weeks.length < 2 ? `<div class="note">Der Verlauf füllt sich jede Woche um einen Balken.</div>` : ""}`;
+  }
+
+  // ----------------------------------------------------------- Bedienung
+
+  _onKey(e) {
+    if (e.key === "Enter" && e.target.dataset && e.target.dataset.prIn === "name") {
+      e.preventDefault();
+      this._saveName();
+      return;
+    }
+    if (e.key !== "Escape" || !this.st) return;
+    e.stopPropagation();
+    this.hide();
+  }
+
+  _onHover(e) {
+    const el = e.target.closest && e.target.closest('[data-pr="bar"]');
+    const st = this.st;
+    if (!el || !st || !st.data) return;
+    const i = Number(el.dataset.v);
+    if (st.hover === i) return;
+    st.hover = i;
+    const p = this._person();
+    const w = p && this._weeks(p)[i];
+    const out = this.slot.querySelector("[data-pr-readout]");
+    if (w && out) out.textContent = this._describe(w);
+    this.slot.querySelectorAll(".pr-col").forEach((c) => c.classList.toggle("on", Number(c.dataset.v) === i));
+  }
+
+  _onInput(e) {
+    const el = e.target.closest("[data-pr-in]");
+    const st = this.st;
+    if (!el || !st || el.dataset.prIn !== "name") return;
+    st.name = el.value;
+    const p = this._person();
+    const btn = this.slot.querySelector('[data-pr="save-name"]');
+    if (btn && p) btn.disabled = !(el.value.trim() && el.value.trim() !== p.name) || st.busy;
+  }
+
+  _onClick(e) {
+    const el = e.target.closest("[data-pr]");
+    const st = this.st;
+    if (!el || !st) return;
+    const v = el.dataset.v;
+    switch (el.dataset.pr) {
+      case "close":
+        this.hide();
+        break;
+      case "who":
+        this._choose(v);
+        break;
+      case "bar":
+        this._onHover(e);
+        break;
+      case "edit": {
+        const box = this.slot.querySelector("[data-pr-manage]");
+        if (box) box.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+        const input = this.slot.querySelector('[data-pr-in="name"]');
+        if (input) input.focus({ preventScroll: true });
+        break;
+      }
+      case "color":
+        this._update({ color: v });
+        break;
+      case "save-name":
+        this._saveName();
+        break;
+      case "prefs": {
+        const id = st.who;
+        this.hide();
+        this.card._openPrefs(id);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  _saveName() {
+    const st = this.st;
+    const p = st && this._person();
+    const name = String(st && st.name != null ? st.name : "").trim();
+    if (!p || !name || name === p.name || st.busy) return;
+    this._update({ name });
+  }
+
+  async _update(change) {
+    const st = this.st;
+    const p = st && this._person();
+    if (!p || st.busy) return;
+    if (change.color && change.color.toLowerCase() === String(p.color).toLowerCase()) return;
+    const hass = this.card._hass;
+    const before = { name: p.name, color: p.color };
+    const undo = Object.fromEntries(Object.keys(change).map((k) => [k, before[k]]));
+    st.busy = true;
+    try {
+      await hass.callWS({ type: "hausmanager/profile/update", person_id: p.id, ...change });
+    } catch (err) {
+      if (this.st) this.st.busy = false;
+      this.card._toast(this.card._errorText(err));
+      return;
+    }
+    if (!this.st) return;
+    st.busy = false;
+    if (change.name) st.name = null;
+    this.card._toast(change.name ? `Name geändert: ${change.name}` : `Neue Farbe für ${p.name}`, () =>
+      hass.callWS({ type: "hausmanager/profile/update", person_id: p.id, ...undo })
+    );
+    this._render();
   }
 }
 
@@ -1671,6 +2616,8 @@ class HausmanagerCard extends HTMLElement {
     this._parts = [];
     if (this._pflege) this._pflege.hide();
     this._pflege = null;
+    if (this._profil) this._profil.hide();
+    this._profil = null;
     if (this._layerHost) this._layerHost.remove();
     this._layerHost = null;
     this._layer = null;
@@ -1828,7 +2775,7 @@ class HausmanagerCard extends HTMLElement {
     const host = document.createElement("div");
     host.setAttribute("data-hausmanager-layer", "");
     const shadow = host.attachShadow({ mode: "open" });
-    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="prefs"></div><div data-slot="pflege"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
+    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="pflege"></div><div data-slot="profil"></div><div data-slot="prefs"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
     document.body.appendChild(host);
     this._layerHost = host;
     this._layer = shadow.querySelector(".layer");
@@ -1838,6 +2785,7 @@ class HausmanagerCard extends HTMLElement {
       this._slots[el.dataset.slot] = el;
     });
     this._pflege = new PflegeView(this, this._slots.pflege);
+    this._profil = new ProfilView(this, this._slots.profil);
     this._layer.addEventListener("click", (e) => this._onClick(e));
     this._layer.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this._closeOverlays();
@@ -1897,6 +2845,7 @@ class HausmanagerCard extends HTMLElement {
           <span class="label">${doneCount} von ${items.length} erledigt</span>
           <div class="bar"><div style="width:${pct(doneCount, items.length)};background:${t.good}"></div></div>
           <div class="pills">
+            <button class="pill press" data-act="profile">Profil</button>
             <button class="pill press" data-act="prefs">Vorlieben</button>
             <button class="pill press" data-act="rules">Punkte-Regeln</button>
             ${this._canMaintain() ? `<button class="pill press" data-act="pflege">Pflege</button>` : ""}
@@ -2072,15 +3021,17 @@ class HausmanagerCard extends HTMLElement {
     return `
       <section class="lane col" data-lane="${esc(p.id)}" aria-label="${esc(p.name)}" style="${laneStyle(c)}">
         <div class="lane-head">
-          <div class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</div>
-          <div class="grow">
-            <h2>${esc(p.name)}</h2>
-            <div class="stats">
-              <span class="stars">${glyph(GLYPHS.star, { size: 14, stroke: 1.2, fill: "currentColor" })}${p.stars}<span class="sr"> Sterne</span></span>
-              <span>Level ${p.level}</span>
-              ${gem ? `<span class="gemtag">${glyph(GLYPHS.gem, { size: 15, stroke: 1.4, fill: gp[0], strokeColor: gp[1] })}${esc(gem)}</span>` : ""}
+          <button class="lane-who" data-act="profile" data-person="${esc(p.id)}" aria-label="${esc(`Profil von ${p.name}`)}">
+            <div class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</div>
+            <div class="grow">
+              <h2>${esc(p.name)}</h2>
+              <div class="stats">
+                <span class="stars">${glyph(GLYPHS.star, { size: 14, stroke: 1.2, fill: "currentColor" })}${p.stars}<span class="sr"> Sterne</span></span>
+                <span>Level ${p.level}</span>
+                ${gem ? `<span class="gemtag">${glyph(GLYPHS.gem, { size: 15, stroke: 1.4, fill: gp[0], strokeColor: gp[1] })}${esc(gem)}</span>` : ""}
+              </div>
             </div>
-          </div>
+          </button>
           <span class="count">${total ? `${done.length}/${total}` : ""}</span>
           ${fx ? `<span class="float" aria-hidden="true">${esc(fx.text)}</span>` : ""}
         </div>
@@ -2414,7 +3365,18 @@ class HausmanagerCard extends HTMLElement {
 
   // ------------------------------------------------------------- Vorlieben
 
-  async _openPrefs() {
+  // Profil: Erfolge, Statistik, Name und Farbe. Ohne Person die eigene (oder die erste)
+  _openProfile(personId = null) {
+    if (!this._profil) return;
+    clearTimeout(this._toastTimer);
+    this._ui.toast = null;
+    this._renderToast();
+    this._closeOverlays();
+    this._profil.show(personId);
+  }
+
+  // Mit person geht es gleich zu deren Bewertungsrunde, z. B. aus dem Profil
+  async _openPrefs(person = null) {
     clearTimeout(this._toastTimer);
     Object.assign(this._ui, { toast: null, sheet: null, pull: null, rules: false });
     this._ui.prefs = { step: "who", data: null, shown: false };
@@ -2430,6 +3392,10 @@ class HausmanagerCard extends HTMLElement {
     } catch (err) {
       if (!this._ui.prefs) return;
       this._ui.prefs.error = this._errorText(err);
+    }
+    if (person && this._prefsOf(person) && this._prefsOf(person).tasks.length) {
+      this._prefsPerson(person);
+      return;
     }
     this._renderPrefs();
     this._focusDialog("prefs");
@@ -2693,6 +3659,9 @@ class HausmanagerCard extends HTMLElement {
         break;
       case "prefs":
         this._openPrefs();
+        break;
+      case "profile":
+        this._openProfile(el.dataset.person || null);
         break;
       case "pflege":
         if (!this._canMaintain() || !this._pflege) return;

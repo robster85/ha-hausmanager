@@ -39,12 +39,14 @@ from .const import (
     ATTR_PREFERENCE,
     ATTR_TASK_ID,
     ATTR_TASKS,
+    ATTR_UNTIL,
     CARD_DIR,
     CARD_FILE,
     CARD_URL_BASE,
     DOMAIN,
     SERVICE_ASSIGN,
     SERVICE_AUTO_ASSIGN,
+    SERVICE_CLAIM,
     SERVICE_COMPLETE,
     SERVICE_EXPORT_DATA,
     SERVICE_GENERATE,
@@ -55,10 +57,13 @@ from .const import (
     SERVICE_RELEASE,
     SERVICE_REMOVE_PERSON,
     SERVICE_REMOVE_TASK,
+    SERVICE_RESOLVE,
+    SERVICE_RESUME,
     SERVICE_SET_PERSON,
     SERVICE_SET_PREFERENCE,
     SERVICE_SET_TASK,
     SERVICE_SKIP,
+    SERVICE_SUSPEND,
     SERVICE_TRIGGER,
     SERVICE_UNDO,
     SIGNAL_BOARD,
@@ -105,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) 
     await manager.async_load()
     entry.runtime_data = manager
     entry.async_on_unload(manager.async_shutdown)
+    manager.async_setup_rules()
 
     async def _generate(_: Any = None) -> None:
         await manager.async_generate()
@@ -125,6 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) 
 async def _async_options_updated(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> None:
     """Automatik eingeschaltet: was offen und ohne Person ist, gleich verteilen."""
     manager = entry.runtime_data
+    manager.async_setup_rules()
     if manager.auto_assign:
         await manager.async_auto_assign()
     async_dispatcher_send(hass, SIGNAL_BOARD)
@@ -212,6 +219,28 @@ def _register_services(hass: HomeAssistant) -> None:
     async def auto_assign(call: ServiceCall) -> ServiceResponse:
         return {"assigned": await _run(_manager(hass).async_auto_assign())}
 
+    async def suspend(call: ServiceCall) -> None:
+        data = call.data
+        await _run(_manager(hass).async_suspend(data.get(ATTR_TASK_ID), data.get(ATTR_PERSON), data.get(ATTR_UNTIL)))
+
+    async def resume(call: ServiceCall) -> None:
+        await _run(_manager(hass).async_resume(call.data.get(ATTR_TASK_ID), call.data.get(ATTR_PERSON)))
+
+    async def resolve(call: ServiceCall) -> ServiceResponse:
+        manager = _manager(hass)
+        data = call.data
+        if occ_id := data.get(ATTR_OCCURRENCE_ID):
+            await _run(manager.async_resolve(occ_id))
+            return {"resolved": [occ_id]}
+        tasks = data.get(ATTR_TASK_ID, [])
+        ids = [o.id for o in manager.occurrences.values() if o.task_id in tasks and o.status == "open"]
+        for occ_id in ids:
+            await _run(manager.async_resolve(occ_id))
+        return {"resolved": ids}
+
+    async def claim(call: ServiceCall) -> None:
+        await _run(_manager(hass).async_claim(call.data[ATTR_OCCURRENCE_ID], call.data[ATTR_PERSON]))
+
     async def new_season(call: ServiceCall) -> None:
         await _run(_manager(hass).async_new_season())
 
@@ -283,6 +312,19 @@ def _register_services(hass: HomeAssistant) -> None:
         },
     )
     register(SERVICE_GENERATE, generate, {}, optional)
+    target = {vol.Optional(ATTR_TASK_ID): cv.string, **person}
+    register(SERVICE_SUSPEND, suspend, {**target, vol.Optional(ATTR_UNTIL): cv.date})
+    register(SERVICE_RESUME, resume, target)
+    register(
+        SERVICE_RESOLVE,
+        resolve,
+        {
+            vol.Exclusive(ATTR_OCCURRENCE_ID, "what"): cv.string,
+            vol.Exclusive(ATTR_TASK_ID, "what"): vol.All(cv.ensure_list, [cv.string]),
+        },
+        optional,
+    )
+    register(SERVICE_CLAIM, claim, {**occ, vol.Required(ATTR_PERSON): cv.string})
     register(SERVICE_AUTO_ASSIGN, auto_assign, {}, optional)
     register_admin(SERVICE_SET_PERSON, set_person, {vol.Optional(ATTR_PERSON_ID): cv.string, **PERSON_FIELDS}, optional)
     register_admin(SERVICE_REMOVE_PERSON, remove_person, {vol.Required(ATTR_PERSON_ID): cv.string})

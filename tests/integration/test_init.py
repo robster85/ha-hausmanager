@@ -293,6 +293,10 @@ async def test_actions_file_is_valid(hass: HomeAssistant) -> None:
         "import_data",
         "export_data",
         "new_season",
+        "suspend",
+        "resume",
+        "resolve",
+        "claim",
     }
 
 

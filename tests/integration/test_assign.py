@@ -124,9 +124,34 @@ async def test_off_by_default_and_switched_in_settings(hass: HomeAssistant, free
     await hass.async_block_till_done()
 
     # Einschalten verteilt sofort, was offen ist
-    assert entry.options == {**AUTO, "age_shares": table, "experiences": []}
+    assert entry.options == {
+        **AUTO,
+        "age_shares": table,
+        "experiences": [],
+        "household_entity": None,
+        "household_state": None,
+    }
     assert sorted(_assignees(entry).values()) == ["alex", "kim"]
     assert hass.states.get("todo.hausmanager_familie").state == "0"
+
+    # Haushalt aussetzen: Entität und Zustand nur zusammen
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "settings"})
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"auto_assign": True, "age_shares": table, "household_entity": "input_select.beispiel"}
+    )
+    assert result["errors"] == {"household_state": "household"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "auto_assign": True,
+            "age_shares": table,
+            "household_entity": "input_select.beispiel",
+            "household_state": "Weg",
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.runtime_data.household_rule() == ("input_select.beispiel", "Weg")
 
     # Ausschalten nimmt nichts zurück, Neues bleibt aber auf der Familienliste
     hass.config_entries.async_update_entry(entry, options={"auto_assign": False})

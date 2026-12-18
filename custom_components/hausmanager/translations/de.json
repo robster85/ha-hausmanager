@@ -30,12 +30,16 @@
         "data": {
           "auto_assign": "Automatisch zuteilen",
           "age_shares": "Anteil nach Alter",
-          "experiences": "Gemeinsame Erlebnisse"
+          "experiences": "Gemeinsame Erlebnisse",
+          "household_entity": "Haushalt aussetzen, solange",
+          "household_state": "diesen Zustand hat"
         },
         "data_description": {
           "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt.",
           "age_shares": "Für Kinder mit Geburtstag: ab Alter:Anteil, z. B. 6:20, 8:25. Jüngere bekommen die erste Stufe.",
-          "experiences": "Ist der Familienstern geschafft, suchen die Kinder reihum eines davon aus."
+          "experiences": "Ist der Familienstern geschafft, suchen die Kinder reihum eines davon aus.",
+          "household_entity": "Optional, z. B. ein Modus-Helfer. Solange er den Zustand unten hat, entstehen keine neuen Termine und die Tage zählen nicht zum Wochenziel.",
+          "household_state": "Genau so, wie Home Assistant ihn anzeigt, z. B. der Name einer Option."
         }
       },
       "person_add": {
@@ -230,7 +234,8 @@
     "error": {
       "invalid": "{error}",
       "person_exists": "Eine Person mit diesem Namen gibt es schon.",
-      "task_exists": "Eine Aufgabe mit diesem Namen gibt es schon."
+      "task_exists": "Eine Aufgabe mit diesem Namen gibt es schon.",
+      "household": "Entität und Zustand gehören zusammen: beide ausfüllen oder beide leer lassen."
     },
     "abort": {
       "not_loaded": "Hausmanager ist nicht geladen.",
@@ -600,6 +605,18 @@
         "thanks": {
           "name": "Danke-Satz",
           "description": "Erscheint beim Abhaken, z. B. was jetzt besser ist. Optional."
+        },
+        "skip_calendar": {
+          "name": "Nicht an Tagen mit Termin in",
+          "description": "Kalender-Entität. Optional. An Tagen mit einem Termin darin entsteht kein Termin, z. B. ein Kalender mit freien Tagen. Ist der Kalender nicht lesbar, gilt jeder Tag."
+        },
+        "months": {
+          "name": "Nur in diesen Monaten",
+          "description": "1 = Januar … 12 = Dezember. Leer: das ganze Jahr."
+        },
+        "rules": {
+          "name": "Regeln von außen",
+          "description": "Liste: {effect: set oder resolve, entity, to (Zustand) oder below/above (Zahl), optional from, for_minutes, label}. set lässt eine Aufgabe „bei Bedarf“ entstehen (Folgeaufgaben: nur freigeben), resolve erledigt ihren offenen Termin ohne Punkte; wer es war, kann es 12 Stunden lang nachtragen."
         }
       }
     },
@@ -638,6 +655,66 @@
     "new_season": {
       "name": "Neue Saison beginnen",
       "description": "Beendet die laufende Saison sofort: Edelsteine kommen in die Schatzkiste, die Saison beginnt wieder beim Rubin. Level und Sterne insgesamt bleiben."
+    },
+    "suspend": {
+      "name": "Aussetzen",
+      "description": "Ab heute aussetzen: eine Aufgabe, eine Person oder (ohne beides) den ganzen Haushalt. Person: bekommt nichts zugeteilt, ihre eigenen Pflichten ruhen, ihr Offenes geht an die anderen, die Ziele bleiben. Haushalt: keine neuen Termine, die Tage zählen nicht zum Wochenziel.",
+      "fields": {
+        "task_id": {
+          "name": "Aufgabe",
+          "description": "ID der Aufgabe. Ohne Enddatum pausiert sie."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID der Person."
+        },
+        "until": {
+          "name": "Bis einschließlich",
+          "description": "Ohne Angabe: bis zum Fortsetzen."
+        }
+      }
+    },
+    "resume": {
+      "name": "Fortsetzen",
+      "description": "Aussetzen beenden: eine Aufgabe, eine Person oder (ohne beides) den Haushalt. Was heute fällig ist, entsteht gleich.",
+      "fields": {
+        "task_id": {
+          "name": "Aufgabe",
+          "description": "ID der Aufgabe."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID der Person."
+        }
+      }
+    },
+    "resolve": {
+      "name": "Von selbst erledigt",
+      "description": "Offene Termine erledigen, weil der Bedarf weg ist: ohne Person und Punkte. Wer es war, kann es 12 Stunden lang nachtragen (claim).",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID eines offenen Termins."
+        },
+        "task_id": {
+          "name": "Aufgaben",
+          "description": "IDs der Aufgaben, deren offene Termine sich erledigen."
+        }
+      }
+    },
+    "claim": {
+      "name": "Wer war's?",
+      "description": "Einen Termin, der sich von selbst erledigt hat, nachträglich einer Person gutschreiben, bis 12 Stunden danach.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des Termins."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID der Person, die es war."
+        }
+      }
     }
   }
 }

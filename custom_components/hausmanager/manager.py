@@ -15,17 +15,21 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_point_in_time
+from homeassistant.helpers.event import async_call_later, async_track_point_in_time, async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 
 from .const import (
+    AWAY_DAYS_KEEP,
     CONF_AGE_SHARES,
     CONF_AUTO_ASSIGN,
     CONF_EXPERIENCES,
+    CONF_HOUSEHOLD_ENTITY,
+    CONF_HOUSEHOLD_STATE,
     EVENT_TASK_COMPLETED,
     EVENT_TASK_RELEASED,
+    EVENT_TASK_RESOLVED,
     EVENT_TASK_UNDONE,
     FAMILY_LIST,
     KEEP_DONE_DAYS,
@@ -50,6 +54,8 @@ from .models import (
     PLAN_MIN_DAYS,
     PLAN_RULES,
     PREFERENCES,
+    RESOLVE_CLAIM_HOURS,
+    RULE_RESOLVE,
     SEASON_WEEKS,
     SKIPPED,
     TOP_TASKS,
@@ -66,6 +72,7 @@ from .models import (
     count_done,
     gem_name,
     gems_for,
+    is_away,
     is_busy,
     is_due,
     level_for,
@@ -76,6 +83,8 @@ from .models import (
     planned_points,
     preference_factors,
     round_half_up,
+    rule_fires,
+    rule_holds,
     score_week,
     share_for_age,
     streak,
@@ -129,6 +138,9 @@ TASK_FIELDS = {
     "own_duty",
     "point_weight",
     "thanks",
+    "skip_calendar",
+    "months",
+    "rules",
     "active",
 }
 
@@ -212,6 +224,14 @@ class HausmanagerManager:
         self._calendar_days: dict[str, set[str]] = {}
         self._calendar_read: set[str] = set()
         self._calendar_range: tuple[date, date] | None = None
+        # Haushalt ausgesetzt: von Hand von bis (ISO), dazu Tage, an denen die Entität es angezeigt hat
+        self.household: dict[str, Any] = {}
+        self.generated_day = ""  # letzter Tag, für den generate die Termine angelegt hat
+        self.away_days: list[str] = []
+        # Regeln von außen: beobachtete Entitäten und Zeitgeber für „seit N Minuten“
+        self._rule_entities: set[str] = set()
+        self._rule_unsub: CALLBACK_TYPE | None = None
+        self._rule_timers: dict[tuple[str, int], CALLBACK_TYPE] = {}
 
     # ---------------------------------------------------------------- Speicher
 
@@ -234,6 +254,13 @@ class HausmanagerManager:
         self.family_stars_total = int(family.get("stars_total") or 0)
         self.family_turn = family.get("turn")
         self.family_last = dict(family.get("last") or {})
+        household = data.get("household") or {}
+        self.household = {"from": household.get("from"), "until": household.get("until")}
+        self.away_days = sorted(str(d) for d in household.get("days") or [])
+        today_iso = today.isoformat()
+        self.generated_day = data.get("generated") or (
+            today_iso if any(t.last_generated == today_iso for t in self.tasks.values()) else ""
+        )
         self._backfill_stats()
         self._entity_signature = self.entity_signature()
 
@@ -285,6 +312,8 @@ class HausmanagerManager:
                 "turn": self.family_turn,
                 "last": self.family_last,
             },
+            "household": {**self.household, "days": self.away_days},
+            "generated": self.generated_day,
         }
 
     @callback
@@ -295,6 +324,13 @@ class HausmanagerManager:
         if self._wake_unsub:
             self._wake_unsub()
             self._wake_unsub = None
+        if self._rule_unsub:
+            self._rule_unsub()
+            self._rule_unsub = None
+        self._rule_entities = set()
+        for unsub in self._rule_timers.values():
+            unsub()
+        self._rule_timers.clear()
 
     # --------------------------------------------------- Entitäten und Zuhörer
 
@@ -368,23 +404,48 @@ class HausmanagerManager:
         """
         if not is_due(task, day):
             return False
-        if not task.day_calendar:
-            return True
-        days = self._calendar_days.get(task.day_calendar)
+        return self._allowed_on(task, day) and (
+            not task.day_calendar or self._calendar_has(task.day_calendar, day) is not False
+        )
+
+    def _allowed_on(self, task: Task, day: date) -> bool:
+        """Was eine Aufgabe an `day` aussetzt, unabhängig vom Rhythmus.
+
+        Haushalt ausgesetzt, ein Termin im Kalender für freie Tage, außerhalb der Monate,
+        vor „erstmals fällig ab“, oder alle, die infrage kommen, sind ausgesetzt.
+        """
+        if self.household_off(day):
+            return False
+        if task.start is not None and day.isoformat() < task.start:
+            return False
+        if task.months and day.month not in task.months:
+            return False
+        if task.skip_calendar and self._calendar_has(task.skip_calendar, day) is True:
+            return False
+        candidates = self._candidates(task)
+        return not (candidates and all(self.person_away(p, day) for p in candidates))
+
+    def _calendar_has(self, calendar_id: str, day: date) -> bool | None:
+        """Ob der Kalender an `day` einen Termin hat; None: weiß die Integration nicht (gilt dann nicht)."""
+        days = self._calendar_days.get(calendar_id)
         rng = self._calendar_range
         if days is None or rng is None or not rng[0] <= day <= rng[1]:
-            return True
+            return None
         return day.isoformat() in days
 
+    def _day_calendars(self) -> set[str]:
+        """Kalender, deren Tage die Aufgaben brauchen: nur an Tagen mit Termin, nicht an Tagen mit Termin."""
+        return {c for t in self.tasks.values() for c in (t.day_calendar, t.skip_calendar) if c}
+
     def _calendars_stale(self, day: date) -> bool:
-        wanted = {t.day_calendar for t in self.tasks.values() if t.day_calendar}
+        wanted = self._day_calendars()
         rng = self._calendar_range
         return bool(wanted - self._calendar_read) or (bool(wanted) and (rng is None or not rng[0] <= day <= rng[1]))
 
     async def async_refresh_day_calendars(self, day: date | None = None) -> None:
         """Die Tage mit Termin aus den Kalendern lesen, die Aufgaben für „nur an Tagen mit Termin“ nutzen."""
         day = day or self.today()
-        wanted = {t.day_calendar for t in self.tasks.values() if t.day_calendar}
+        wanted = self._day_calendars()
         first, last = monday_of(day), day + timedelta(days=DAY_CALENDAR_AHEAD)
         self._calendar_days, self._calendar_read, self._calendar_range = {}, set(wanted), (first, last)
         if not wanted:
@@ -417,7 +478,7 @@ class HausmanagerManager:
                 continue
             if occ.status == OPEN and occ.due <= today:
                 result.append(occ)
-            elif assignee is not None and occ.status == DONE and (occ.done_at or "")[:10] == today:
+            elif occ.status == DONE and (occ.done_at or "")[:10] == today and (assignee or self.claimable(occ)):
                 result.append(occ)
         return sorted(result, key=lambda o: (o.status != OPEN, o.due, self.tasks[o.task_id].name))
 
@@ -438,6 +499,8 @@ class HausmanagerManager:
                     "color": person.color,
                     "points": person.points,
                     "show_points": person.show_points,
+                    "away": self.person_away(person.id, today),
+                    "away_until": person.away_until if self.person_away(person.id, today) else None,
                     **{key: standing[key] for key in BOARD_STANDING},
                 }
             )
@@ -486,6 +549,9 @@ class HausmanagerManager:
             "own_duties": any(task.own_duty and task.active for task in self.tasks.values()),
             # Nur ob die Alterstabelle gilt, nie Geburtstage oder Anteile
             "age_rule": any(p.child and p.birthday for p in self.persons.values()),
+            # Haushalt ausgesetzt (z. B. Urlaub): heute keine neuen Termine
+            "household_away": self.household_off(today),
+            "household_until": self.household.get("until") if self.household_off(today) else None,
         }
 
     def _board_item(self, occ: Occurrence, today: date) -> dict[str, Any]:
@@ -515,6 +581,10 @@ class HausmanagerManager:
             "can_postpone": can_postpone(task, occ, 1),
             "max_postpone_days": task.max_postpone_days,
             "pulled_from": occ.pulled_from,
+            "reason": occ.reason,
+            "resolved": occ.resolved_at is not None,
+            # Hat sich von selbst erledigt: bis dahin kann man noch sagen, wer es war
+            "claim_until": self._claim_until(occ).isoformat(timespec="seconds") if self.claimable(occ) else None,
         }
 
     def _waiting_item(self, occ: Occurrence) -> dict[str, Any]:
@@ -628,6 +698,13 @@ class HausmanagerManager:
         """Aufgaben, die Folgeaufgabe einer anderen sind."""
         return {t for task in self.tasks.values() for t in task.then}
 
+    def _first_assignee(self, task: Task, day: date | None = None) -> str | None:
+        """Wie _initial_assignee, aber ohne ausgesetzte Personen: deren Arbeit geht an die anderen."""
+        person = self._initial_assignee(task)
+        if person is not None and self.person_away(person, day or self.today()):
+            return None
+        return person
+
     @staticmethod
     def _initial_assignee(task: Task) -> str | None:
         """Feste Zuständigkeit, oder die einzige Person, die infrage kommt."""
@@ -693,8 +770,13 @@ class HausmanagerManager:
                 data["weekdays"] = weekday_list(data["weekdays"])
             except ValueError as err:
                 raise HausmanagerError(str(err)) from err
-        if "day_calendar" in data:
-            data["day_calendar"] = data["day_calendar"] or None
+        for key in ("day_calendar", "skip_calendar"):
+            if key in data:
+                data[key] = data[key] or None
+        if "months" in data:
+            data["months"] = sorted(set(data["months"] or []))
+        if "rules" in data:
+            data["rules"] = [dict(rule) for rule in data["rules"] or []]
         if "thanks" in data:
             data["thanks"] = (data["thanks"] or "").strip() or None
         if "eligible" in data:
@@ -747,6 +829,7 @@ class HausmanagerManager:
             await self.async_refresh_day_calendars()
         created = self._sync_today([result[0].id])
         await self._commit()
+        self.async_setup_rules()
         if created and self.auto_assign:
             await self.async_auto_assign()
         return result
@@ -774,6 +857,7 @@ class HausmanagerManager:
             if task_id in task.then:
                 task.then = [t for t in task.then if t != task_id]
         await self._commit()
+        self.async_setup_rules()
 
     async def async_import(self, persons: list[dict], tasks: list[dict]) -> dict[str, int]:
         """Mehrere Personen und Aufgaben auf einmal anlegen oder ändern. Alles oder nichts."""
@@ -797,6 +881,7 @@ class HausmanagerManager:
             await self.async_refresh_day_calendars()
         created = self._sync_today(changed)
         await self._commit()
+        self.async_setup_rules()
         if created and self.auto_assign:
             await self.async_auto_assign()
         return counts
@@ -830,7 +915,7 @@ class HausmanagerManager:
             key=lambda a: a["name"].casefold(),
         )
         rng = self._calendar_range
-        used = sorted({t.day_calendar for t in self.tasks.values() if t.day_calendar})
+        used = sorted(self._day_calendars())
         calendars = [
             {
                 "id": entity_id,
@@ -1003,6 +1088,10 @@ class HausmanagerManager:
         day = day or self.today()
         await self.async_refresh_day_calendars(day)
         self._close_weeks(day)
+        if day == self.today():
+            self.generated_day = day.isoformat()
+            if self._household_state_away():
+                self._mark_away(day)
         created = 0
         pulled = {o.task_id for o in self.occurrences.values() if o.pulled_from == day.isoformat()}
         for task in self.tasks.values():
@@ -1011,7 +1100,7 @@ class HausmanagerManager:
             task.last_generated = day.isoformat()
             # Schon vorgezogen: der Termin für heute ist schon erledigt oder steht noch an
             if task.id not in pulled and not self._has_open(task.id):
-                occ = Occurrence(task_id=task.id, due=day.isoformat(), assignee=self._initial_assignee(task))
+                occ = Occurrence(task_id=task.id, due=day.isoformat(), assignee=self._first_assignee(task, day))
                 self.occurrences[occ.id] = occ
                 created += 1
         self._prune(day)
@@ -1030,7 +1119,7 @@ class HausmanagerManager:
         """
         today = self.today()
         iso = today.isoformat()
-        if not any(t.last_generated == iso for t in self.tasks.values()):
+        if self.generated_day != iso:
             return 0
         pulled = {o.task_id for o in self.occurrences.values() if o.pulled_from == iso}
         created = 0
@@ -1060,7 +1149,7 @@ class HausmanagerManager:
             elif task.last_generated != iso and due:
                 task.last_generated = iso
                 if task.id not in pulled and not self._has_open(task.id) and not self._done_today(task.id, iso):
-                    occ = Occurrence(task_id=task.id, due=iso, assignee=self._initial_assignee(task))
+                    occ = Occurrence(task_id=task.id, due=iso, assignee=self._first_assignee(task, today))
                     self.occurrences[occ.id] = occ
                     created += 1
         return created
@@ -1105,7 +1194,7 @@ class HausmanagerManager:
         occ.status = OPEN
         occ.due = self.today().isoformat()
         occ.ready_at = None
-        occ.assignee = person_id if person_id is not None else self._initial_assignee(task)
+        occ.assignee = person_id if person_id is not None else self._first_assignee(task)
         occ.manual = person_id is not None
         if occ.assignee is None and self.auto_assign and self.persons:
             async with self._assign_lock:
@@ -1115,6 +1204,255 @@ class HausmanagerManager:
                 busy, shares = await self._async_assign_context(now.date(), *window)
                 if self._assignable(occ):
                     occ.assignee = self._choose(task, self._week_loads(now.date()), shares, busy, window)
+
+    # ------------------------------------------------------------- Aussetzen
+
+    def household_rule(self) -> tuple[str, str] | None:
+        """Entität und Zustand, solange der Haushalt ausgesetzt ist (Einstellung unter „Konfigurieren“)."""
+        entity = self.entry.options.get(CONF_HOUSEHOLD_ENTITY)
+        state = str(self.entry.options.get(CONF_HOUSEHOLD_STATE) or "").strip()
+        return (entity, state) if entity and state else None
+
+    def _household_state_away(self) -> bool:
+        rule = self.household_rule()
+        if rule is None:
+            return False
+        current = self.hass.states.get(rule[0])
+        return current is not None and current.state == rule[1]
+
+    def household_off(self, day: date) -> bool:
+        """Ob der Haushalt an `day` ausgesetzt ist: von Hand oder weil die Entität es an dem Tag angezeigt hat."""
+        if day.isoformat() in self.away_days:
+            return True
+        return is_away(self.household.get("from"), self.household.get("until"), day)
+
+    def person_away(self, person_id: str | None, day: date) -> bool:
+        person = self.persons.get(person_id) if person_id else None
+        return person is not None and is_away(person.away_from, person.away_until, day)
+
+    def _mark_away(self, day: date) -> None:
+        if day.isoformat() not in self.away_days:
+            self.away_days = sorted([*self.away_days, day.isoformat()])[-AWAY_DAYS_KEEP:]
+
+    async def async_suspend(
+        self, task_id: str | None = None, person_id: str | None = None, until: date | None = None
+    ) -> None:
+        """Aussetzen ab heute bis einschließlich `until` (ohne: bis auf Weiteres): eine Aufgabe, eine Person oder alles.
+
+        Aufgabe: ohne Enddatum pausiert, mit Enddatum „erstmals fällig ab“ dem Tag danach.
+        Person: bekommt nichts zugeteilt, ihre eigenen Pflichten ruhen, ihr Offenes geht an die anderen.
+        Die Ziele bleiben, wie sie sind. Haushalt: keine neuen Termine, die Tage zählen nicht zum Wochenziel.
+        """
+        today = self.today()
+        if task_id and person_id:
+            raise HausmanagerError("Entweder eine Aufgabe oder eine Person, nicht beides")
+        if until is not None and until < today:
+            raise HausmanagerError("Das Enddatum liegt in der Vergangenheit")
+        if task_id:
+            task = self.get_task(task_id)
+            if until is None:
+                task.active = False
+            else:
+                task.start = (until + timedelta(days=1)).isoformat()
+            self._sync_today([task.id])
+        elif person_id:
+            self._check_person(person_id)
+            person = self.persons[person_id]
+            person.away_from = today.isoformat()
+            person.away_until = until.isoformat() if until else None
+            for occ in self.occurrences.values():
+                task = self.tasks.get(occ.task_id)
+                if occ.status != OPEN or occ.assignee != person_id or task is None or self._owner(task):
+                    continue
+                if any(p != person_id for p in self._candidates(task)):
+                    occ.assignee, occ.manual = None, False
+            self._sync_today(list(self.tasks))
+        else:
+            self.household = {"from": today.isoformat(), "until": until.isoformat() if until else None}
+            self._sync_today(list(self.tasks))
+        await self._commit()
+        if self.auto_assign:
+            await self.async_auto_assign()
+
+    async def async_resume(self, task_id: str | None = None, person_id: str | None = None) -> None:
+        """Aussetzen beenden. Was heute fällig ist, entsteht gleich."""
+        today = self.today()
+        if task_id and person_id:
+            raise HausmanagerError("Entweder eine Aufgabe oder eine Person, nicht beides")
+        if task_id:
+            task = self.get_task(task_id)
+            task.active = True
+            if task.start is not None and task.start > today.isoformat():
+                task.start = None
+            self._sync_today([task.id])
+        elif person_id:
+            self._check_person(person_id)
+            person = self.persons[person_id]
+            person.away_from = person.away_until = None
+            self._sync_today(list(self.tasks))
+        else:
+            self.household = {}
+            self.away_days = [d for d in self.away_days if d != today.isoformat()]
+            await self.async_generate()
+            return
+        await self._commit()
+        if self.auto_assign:
+            await self.async_auto_assign()
+
+    # --------------------------------------------------------- Regeln von außen
+
+    @callback
+    def async_setup_rules(self) -> None:
+        """Die Entitäten beobachten, die Regeln an Aufgaben und das Aussetzen des Haushalts brauchen."""
+        entities = {rule["entity"] for task in self.tasks.values() for rule in task.rules}
+        if household := self.household_rule():
+            entities.add(household[0])
+        if entities == self._rule_entities:
+            return
+        if self._rule_unsub:
+            self._rule_unsub()
+            self._rule_unsub = None
+        self._rule_entities = entities
+        if entities:
+            self._rule_unsub = async_track_state_change_event(self.hass, sorted(entities), self._state_changed)
+
+    @callback
+    def _state_changed(self, event: Any) -> None:
+        data = event.data
+        old, new = data.get("old_state"), data.get("new_state")
+        self.hass.async_create_task(
+            self._async_state_changed(data["entity_id"], old.state if old else None, new.state if new else None)
+        )
+
+    async def _async_state_changed(self, entity_id: str, old: str | None, new: str | None) -> None:
+        household = self.household_rule()
+        if household and entity_id == household[0] and old != new:
+            await self._async_household_changed(old == household[1], new == household[1])
+        for task in list(self.tasks.values()):
+            for index, rule in enumerate(task.rules):
+                if rule["entity"] != entity_id:
+                    continue
+                key = (task.id, index)
+                if rule_holds(rule, new) is not True:
+                    self._cancel_rule_timer(key)
+                    continue
+                if not rule_fires(rule, old, new):
+                    continue
+                self._cancel_rule_timer(key)
+                if rule["for_minutes"]:
+                    self._rule_timers[key] = async_call_later(
+                        self.hass,
+                        timedelta(minutes=rule["for_minutes"]),
+                        self._rule_timer_factory(task.id, index, dict(rule)),
+                    )
+                else:
+                    await self.async_apply_rule(task.id, rule)
+
+    def _rule_timer_factory(self, task_id: str, index: int, rule: dict) -> Callable[[datetime], None]:
+        @callback
+        def _done(_now: datetime) -> None:
+            self._rule_timers.pop((task_id, index), None)
+            task = self.tasks.get(task_id)
+            if task is None or index >= len(task.rules) or task.rules[index] != rule:
+                return
+            current = self.hass.states.get(rule["entity"])
+            if rule_holds(rule, current.state if current else None) is True:
+                self.hass.async_create_task(self.async_apply_rule(task_id, rule))
+
+        return _done
+
+    def _cancel_rule_timer(self, key: tuple[str, int]) -> None:
+        if unsub := self._rule_timers.pop(key, None):
+            unsub()
+
+    async def _async_household_changed(self, was_away: bool, is_away_now: bool) -> None:
+        """Die Entität für den Haushalt hat gewechselt: ab jetzt ausgesetzt, oder wieder da."""
+        today = self.today()
+        if is_away_now and not was_away:
+            self._mark_away(today)
+            self._sync_today(list(self.tasks))
+            await self._commit()
+        elif was_away and not is_away_now and today.isoformat() in self.away_days:
+            self.away_days = [d for d in self.away_days if d != today.isoformat()]
+            await self.async_generate()
+
+    async def async_apply_rule(self, task_id: str, rule: dict) -> None:
+        """Wirkung einer Regel: setzen (Termin entsteht oder Wartendes wird frei) oder auflösen."""
+        task = self.tasks.get(task_id)
+        if task is None or not task.active:
+            return
+        if rule["effect"] == RULE_RESOLVE:
+            for occ in [o for o in self.occurrences.values() if o.task_id == task.id and o.status == OPEN]:
+                await self.async_resolve(occ.id)
+            return
+        if not self._allowed_on(task, self.today()):
+            return
+        if task.id in self.chained():
+            # Folgeschritt: nur freigeben, was gerade wartet
+            await self.async_release(task_ids=[task.id])
+            return
+        if self._has_open(task.id):
+            return
+        occ = await self.async_trigger(task.id)
+        if rule.get("label") and occ.status == OPEN and occ.reason is None:
+            occ.reason = rule["label"]
+            await self._commit()
+
+    def _claim_until(self, occ: Occurrence) -> datetime:
+        return _parse(occ.resolved_at or occ.done_at or self.now_iso()) + timedelta(hours=RESOLVE_CLAIM_HOURS)
+
+    def claimable(self, occ: Occurrence) -> bool:
+        """Von selbst erledigt, noch ohne Person, und noch nicht zu lange her."""
+        return (
+            occ.resolved_at is not None
+            and occ.status == DONE
+            and occ.done_by is None
+            and dt_util.now() <= self._claim_until(occ)
+        )
+
+    async def async_resolve(self, occ_id: str) -> None:
+        """Offenen Termin auflösen, weil der Bedarf weg ist: erledigt, ohne Person und Punkte.
+
+        Wer es war, kann es danach noch sagen (claim) und bekommt dann die Punkte.
+        """
+        occ = self.get_occurrence(occ_id)
+        if occ.status != OPEN:
+            raise HausmanagerError("Nur offene Termine können sich erledigen")
+        task = self.get_task(occ.task_id)
+        occ.status = DONE
+        occ.done_by = None
+        occ.done_at = occ.resolved_at = self.now_iso()
+        occ.points = 0
+        occ.prev_last_done = task.last_done
+        task.last_done = self.today().isoformat()
+        follow_ups = await self._async_start_follow_ups(task, occ)
+        await self._commit()
+        self.hass.bus.async_fire(
+            EVENT_TASK_RESOLVED,
+            {
+                "occurrence_id": occ.id,
+                "task_id": task.id,
+                "task": task.name,
+                "assignee": occ.assignee,
+                "claim_until": self._claim_until(occ).isoformat(timespec="seconds"),
+            },
+        )
+        self._fire_released([f for f in follow_ups if f.status == OPEN])
+
+    async def async_claim(self, occ_id: str, person_id: str) -> dict[str, Any]:
+        """„Wer war's?“: einen aufgelösten Termin nachträglich einer Person gutschreiben."""
+        occ = self.get_occurrence(occ_id)
+        self._check_person(person_id)
+        if not person_id:
+            raise HausmanagerError("Wer war es?")
+        if occ.resolved_at is None or occ.status != DONE or occ.done_by is not None:
+            raise HausmanagerError("Nur Termine, die sich von selbst erledigt haben, lassen sich nachträglich zuordnen")
+        if not self.claimable(occ):
+            raise HausmanagerError(f"Das geht nur bis {RESOLVE_CLAIM_HOURS} Stunden danach")
+        task = self.get_task(occ.task_id)
+        occ.status = OPEN
+        task.last_done = occ.prev_last_done
+        return await self.async_complete(occ.id, person_id, follow_ups=False, done_at=occ.resolved_at)
 
     # ---------------------------------------------------------- Folgeaufgaben
 
@@ -1251,8 +1589,14 @@ class HausmanagerManager:
         await self._commit()
         return occ
 
-    async def async_complete(self, occ_id: str, person_id: str | None = None) -> dict[str, Any]:
-        """Termin abhaken, Punkte gutschreiben, Effekte als Event melden und zurückgeben."""
+    async def async_complete(
+        self, occ_id: str, person_id: str | None = None, *, follow_ups: bool = True, done_at: str | None = None
+    ) -> dict[str, Any]:
+        """Termin abhaken, Punkte gutschreiben, Effekte als Event melden und zurückgeben.
+
+        `follow_ups=False` und `done_at`: nur für „Wer war's?“ nach dem Auflösen,
+        das die Folgeaufgaben schon gestartet hat.
+        """
         occ = self.get_occurrence(occ_id)
         if occ.status == DONE:
             return {"occurrence_id": occ.id, "task_id": occ.task_id, "already_done": True}
@@ -1268,7 +1612,7 @@ class HausmanagerManager:
 
         occ.status = DONE
         occ.done_by = person_id
-        occ.done_at = self.now_iso()
+        occ.done_at = done_at or self.now_iso()
         occ.points = self.task_points(task) if person_id else 0
         occ.prev_last_done = task.last_done
         task.last_done = self.today().isoformat()
@@ -1293,7 +1637,7 @@ class HausmanagerManager:
             "fireworks": False,
             "gems": [],
         }
-        follow_ups = await self._async_start_follow_ups(task, occ)
+        follow_ups = await self._async_start_follow_ups(task, occ) if follow_ups else []
         event["follow_ups"] = [
             {
                 "occurrence_id": f.id,
@@ -1454,7 +1798,7 @@ class HausmanagerManager:
             first = max(first, since)
         if first > last:
             return 0
-        days = (last - first).days + 1
+        days = sum(1 for i in range((last - first).days + 1) if not self.household_off(first + timedelta(days=i)))
         tasks = [task for task in self.tasks.values() if self._owner(task) == owner]
         planned = planned_points(tasks, first, last, self.due_on, self.task_points)
         return planned + round_half_up(self._on_demand_rate(first, owner) * days)
@@ -1502,6 +1846,9 @@ class HausmanagerManager:
             "week": monday.isoformat(),
             "rules": PLAN_RULES,
             "total": total,
+            # Damit Tage, an denen der Haushalt später ausgesetzt wird, das Ziel anteilig senken
+            "first": first.isoformat(),
+            "away": self._away_count(first, last),
             # Nur der Anteil an der gemeinsamen Arbeit; eigene Pflichten rechnet _week_plan laufend dazu
             "targets": {pid: list(astuple(targets_for(total, share, shares_sum))) for pid, share in shares.items()},
         }
@@ -1537,9 +1884,11 @@ class HausmanagerManager:
     def _week_plan(self, monday: date) -> tuple[int, dict[str, Targets]]:
         """Wochenarbeit und Ziele aller Personen, aus dem festgelegten Plan oder neu gerechnet."""
         stored: dict[str, Any] = {}
+        factor = 1.0
         if self.plan.get("week") == monday.isoformat() and self.plan.get("rules", 1) == PLAN_RULES:
-            total = int(self.plan.get("total") or 0)
             stored = self.plan.get("targets") or {}
+            factor = self._away_factor(monday)
+            total = round_half_up(int(self.plan.get("total") or 0) * factor)
         else:
             total = self._week_total(monday)
         shares = {p.id: self.share_of(p, monday) for p in self.persons.values()}
@@ -1548,10 +1897,26 @@ class HausmanagerManager:
         for person in self.persons.values():
             own = self._own_week(monday, person.id)
             if person.id in stored:
-                targets[person.id] = targets_from_full(Targets(*stored[person.id]).full + own)
+                targets[person.id] = targets_from_full(round_half_up(Targets(*stored[person.id]).full * factor) + own)
             else:
                 targets[person.id] = targets_for(total, shares[person.id], shares_sum, own)
         return total, targets
+
+    def _away_count(self, first: date, last: date) -> int:
+        return sum(1 for i in range((last - first).days + 1) if self.household_off(first + timedelta(days=i)))
+
+    def _away_factor(self, monday: date) -> float:
+        """Anteil der Tage im festgelegten Plan, an denen der Haushalt nicht ausgesetzt ist (gegenüber dem Plan)."""
+        _, last = self._plan_window(monday)
+        try:
+            first = date.fromisoformat(self.plan.get("first") or "")
+        except ValueError:
+            first = self._plan_window(monday)[0]
+        days = (last - first).days + 1
+        planned = days - int(self.plan.get("away") or 0)
+        if days <= 0 or planned <= 0:
+            return 1.0
+        return max(0, days - self._away_count(first, last)) / planned
 
     def _own_week(self, monday: date, owner: str) -> int:
         """Punkte der eigenen Pflichten einer Person in der Woche von `monday`.
@@ -1814,7 +2179,10 @@ class HausmanagerManager:
         busy: dict[str, list[tuple[datetime, datetime]]],
         window: tuple[datetime, datetime] | None,
     ) -> str | None:
-        candidates = [p for p in (task.eligible or list(self.persons)) if p in self.persons]
+        day = window[0].date() if window is not None else self.today()
+        candidates = [
+            p for p in (task.eligible or list(self.persons)) if p in self.persons and not self.person_away(p, day)
+        ]
         if window is not None:
             candidates = [p for p in candidates if not is_busy(busy.get(p, []), *window, self.persons[p].buffer)]
         factors = {p: self._preference_factor(p, task) for p in candidates}

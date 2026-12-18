@@ -20,7 +20,14 @@ from homeassistant.core import callback
 from homeassistant.helpers import selector as sel
 from homeassistant.util import slugify
 
-from .const import CONF_AGE_SHARES, CONF_AUTO_ASSIGN, CONF_EXPERIENCES, DOMAIN
+from .const import (
+    CONF_AGE_SHARES,
+    CONF_AUTO_ASSIGN,
+    CONF_EXPERIENCES,
+    CONF_HOUSEHOLD_ENTITY,
+    CONF_HOUSEHOLD_STATE,
+    DOMAIN,
+)
 from .manager import HausmanagerError, HausmanagerManager
 from .models import (
     DEFAULT_CATEGORY,
@@ -407,12 +414,17 @@ class HausmanagerOptionsFlow(OptionsFlow):
         errors: dict[str, str] = {}
         placeholders = {"error": ""}
         if user_input is not None:
+            table = None
             try:
                 table = parse_age_shares(user_input.get(CONF_AGE_SHARES) or "")
             except ValueError as err:
                 errors[CONF_AGE_SHARES] = "invalid"
                 placeholders["error"] = str(err)
-            else:
+            household_entity = user_input.get(CONF_HOUSEHOLD_ENTITY) or None
+            household_state = str(user_input.get(CONF_HOUSEHOLD_STATE) or "").strip() or None
+            if bool(household_entity) != bool(household_state):
+                errors[CONF_HOUSEHOLD_STATE] = "household"
+            if not errors:
                 experiences = [e.strip() for e in user_input.get(CONF_EXPERIENCES) or [] if e.strip()]
                 return self.async_create_entry(
                     data={
@@ -420,6 +432,8 @@ class HausmanagerOptionsFlow(OptionsFlow):
                         CONF_AUTO_ASSIGN: bool(user_input[CONF_AUTO_ASSIGN]),
                         CONF_AGE_SHARES: format_age_shares(table),
                         CONF_EXPERIENCES: experiences,
+                        CONF_HOUSEHOLD_ENTITY: household_entity,
+                        CONF_HOUSEHOLD_STATE: household_state,
                     }
                 )
         manager = self._manager
@@ -430,6 +444,12 @@ class HausmanagerOptionsFlow(OptionsFlow):
                 vol.Optional(CONF_EXPERIENCES, description=_suggest(manager.experiences or None)): sel.TextSelector(
                     sel.TextSelectorConfig(multiple=True)
                 ),
+                vol.Optional(
+                    CONF_HOUSEHOLD_ENTITY, description=_suggest(self.config_entry.options.get(CONF_HOUSEHOLD_ENTITY))
+                ): sel.EntitySelector(),
+                vol.Optional(
+                    CONF_HOUSEHOLD_STATE, description=_suggest(self.config_entry.options.get(CONF_HOUSEHOLD_STATE))
+                ): sel.TextSelector(),
             }
         )
         return self.async_show_form(

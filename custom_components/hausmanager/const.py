@@ -27,6 +27,7 @@ CARD_FILE = "hausmanager-card.js"
 EVENT_TASK_COMPLETED = "hausmanager_task_completed"
 EVENT_TASK_UNDONE = "hausmanager_task_undone"
 EVENT_TASK_RELEASED = "hausmanager_task_released"
+EVENT_TASK_RESOLVED = "hausmanager_task_resolved"
 
 FAMILY_LIST = "family"
 FAMILY_LIST_NAME = "Familie"
@@ -36,6 +37,12 @@ CONF_AUTO_ASSIGN = "auto_assign"
 # Alterstabelle für den Anteil von Kindern (Text wie „6:20, 8:25“) und Erlebnisse für den Familienstern
 CONF_AGE_SHARES = "age_shares"
 CONF_EXPERIENCES = "experiences"
+# Haushalt aussetzen, solange eine Entität einen Zustand hat (z. B. ein Modus „Urlaub“)
+CONF_HOUSEHOLD_ENTITY = "household_entity"
+CONF_HOUSEHOLD_STATE = "household_state"
+
+# So viele Tage merkt sich die Integration, an denen der Haushalt ausgesetzt war
+AWAY_DAYS_KEEP = 60
 
 SERVICE_COMPLETE = "complete"
 SERVICE_UNDO = "undo"
@@ -55,6 +62,10 @@ SERVICE_IMPORT_DATA = "import_data"
 SERVICE_EXPORT_DATA = "export_data"
 SERVICE_AUTO_ASSIGN = "auto_assign"
 SERVICE_NEW_SEASON = "new_season"
+SERVICE_SUSPEND = "suspend"
+SERVICE_RESUME = "resume"
+SERVICE_RESOLVE = "resolve"
+SERVICE_CLAIM = "claim"
 
 ATTR_OCCURRENCE_ID = "occurrence_id"
 ATTR_TASK_ID = "task_id"
@@ -66,3 +77,4 @@ ATTR_PREFERENCE = "preference"
 ATTR_PERSONS = "persons"
 ATTR_MANUAL = "manual"
 ATTR_TASKS = "tasks"
+ATTR_UNTIL = "until"

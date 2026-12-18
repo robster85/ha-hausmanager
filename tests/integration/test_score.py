@@ -88,6 +88,8 @@ async def test_weekly_goal_gives_a_star(hass: HomeAssistant, freezer: FrozenDate
         "week": "2026-12-14",
         "rules": 2,
         "total": 11,
+        "first": "2026-12-19",
+        "away": 0,
         "targets": {"alex": [6, 5, 3], "kim": [6, 5, 3]},
     }
     kim = _standing(hass, "kim")
@@ -206,6 +208,8 @@ async def test_week_end_banks_stars(hass: HomeAssistant, freezer: FrozenDateTime
         "week": "2026-12-21",
         "rules": 2,
         "total": 22,
+        "first": "2026-12-21",
+        "away": 0,
         "targets": {"alex": [11, 10, 5], "kim": [11, 10, 5]},
     }
 

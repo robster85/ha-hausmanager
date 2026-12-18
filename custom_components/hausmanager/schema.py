@@ -8,18 +8,36 @@ from homeassistant.helpers import config_validation as cv
 from .models import (
     MAX_BUFFER,
     MAX_DEADLINE_DAYS,
+    MAX_LABEL,
+    MAX_RULE_MINUTES,
+    MAX_RULES,
     MAX_SHARE_OFFSET,
     MAX_THANKS,
     MAX_THEN_WAIT,
     POINT_WEIGHTS,
     PREFERENCES,
     RHYTHMS,
+    RULE_EFFECTS,
     TIMES_OF_DAY,
     WEEK_PARITIES,
     WEEKDAYS,
 )
 
 _OPTIONAL_STR = vol.Any(None, cv.string)
+_NUMBER = vol.Any(None, vol.Coerce(float))
+_STATE = vol.Any(None, vol.All(vol.Any(cv.string, vol.Coerce(str)), vol.Length(max=255)))
+RULE = vol.Schema(
+    {
+        vol.Required("effect"): vol.In(RULE_EFFECTS),
+        vol.Required("entity"): cv.entity_id,
+        vol.Optional("to"): _STATE,
+        vol.Optional("from"): _STATE,
+        vol.Optional("below"): _NUMBER,
+        vol.Optional("above"): _NUMBER,
+        vol.Optional("for_minutes"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=MAX_RULE_MINUTES))),
+        vol.Optional("label"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_LABEL))),
+    }
+)
 _WEEKDAY = vol.Any(vol.In(WEEKDAYS), vol.All(vol.Coerce(int), vol.Range(min=0, max=6)))
 
 PERSON_FIELDS = {
@@ -63,5 +81,8 @@ TASK_FIELDS = {
     vol.Optional("own_duty"): cv.boolean,
     vol.Optional("point_weight"): vol.In(list(POINT_WEIGHTS)),
     vol.Optional("thanks"): vol.Any(None, vol.All(cv.string, vol.Length(max=MAX_THANKS))),
+    vol.Optional("skip_calendar"): vol.Any(None, "", cv.entity_domain("calendar")),
+    vol.Optional("months"): vol.All(cv.ensure_list, [vol.All(vol.Coerce(int), vol.Range(min=1, max=12))]),
+    vol.Optional("rules"): vol.All(cv.ensure_list, vol.Length(max=MAX_RULES), [RULE]),
     vol.Optional("active"): cv.boolean,
 }

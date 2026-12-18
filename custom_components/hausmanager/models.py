@@ -92,6 +92,17 @@ AGE_SHARES = ((6, 20), (8, 25), (10, 30), (12, 40), (14, 50), (16, 60))
 MAX_SHARE_OFFSET = 50  # Zu- oder Abschlag auf den Anteil nach Alter, in Prozentpunkten
 MAX_THANKS = 120  # Zeichen für den Danke-Satz einer Aufgabe
 
+# Regeln von außen: ein Zustandswechsel setzt eine Aufgabe (Termin entsteht oder ein wartender
+# Folgeschritt wird frei) oder löst ihren offenen Termin auf (der Bedarf ist weg)
+RULE_SET = "set"
+RULE_RESOLVE = "resolve"
+RULE_EFFECTS = (RULE_SET, RULE_RESOLVE)
+MAX_RULES = 8
+MAX_RULE_MINUTES = 24 * 60  # „seit N Minuten“
+MAX_LABEL = 40  # Zeichen für den Anzeigenamen einer Regel
+RESOLVE_CLAIM_HOURS = 12  # so lange kann man nach dem Auflösen noch sagen, wer es war
+INVALID_STATES = ("unknown", "unavailable", "")
+
 # Vorlieben einer Person für eine Aufgabe. Ohne Angabe: noch nicht bewertet, zählt wie egal
 LIKE = "like"
 NEUTRAL = "neutral"
@@ -141,6 +152,9 @@ class Person:
     birthday: str | None = None
     share_offset: int = 0
     show_points: bool = True
+    # Ausgesetzt (z. B. verreist): ab diesem Tag bis einschließlich `away_until` (None: bis auf Weiteres)
+    away_from: str | None = None
+    away_until: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict) -> Person:
@@ -181,6 +195,12 @@ class Task:
     day_calendar: str | None = None
     # Eigene Pflicht der fest zuständigen Person: zählt nur für ihr Wochenziel, nicht zur gemeinsamen Hausarbeit
     own_duty: bool = False
+    # Nicht an Tagen, an denen dieser Kalender einen Termin hat (z. B. Urlaubskalender)
+    skip_calendar: str | None = None
+    # Nur in diesen Monaten (1 = Januar … 12 = Dezember); leer = das ganze Jahr
+    months: list[int] = field(default_factory=list)
+    # Regeln von außen, siehe check_rule
+    rules: list[dict] = field(default_factory=list)
     # Wie stark die Aufgabe zählt (full / half / none) und ein Satz, der beim Abhaken dankt
     point_weight: str = WEIGHT_FULL
     thanks: str | None = None
@@ -228,6 +248,8 @@ class Occurrence:
     after: str | None = None  # Folgeaufgabe: der erledigte Termin, aus dem sie entstanden ist
     ready_at: str | None = None  # wartet bis zu diesem Zeitpunkt (ISO); None: bis zum Auslöser
     on_time: bool | None = None  # erledigt bis zum Ende der Zeit dafür; None: nicht erledigt oder ohne Person
+    reason: str | None = None  # von einer Regel gesetzt: ihr Anzeigename
+    resolved_at: str | None = None  # von einer Regel aufgelöst (ISO-Zeitpunkt); danach kann man sagen, wer es war
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -281,6 +303,115 @@ def check_task(task: Task) -> None:
         raise ValueError("Das Gewicht der Punkte muss full, half oder none sein")
     if task.thanks is not None and (not isinstance(task.thanks, str) or len(task.thanks) > MAX_THANKS):
         raise ValueError(f"Der Danke-Satz darf höchstens {MAX_THANKS} Zeichen haben")
+    if task.skip_calendar is not None and not str(task.skip_calendar).startswith("calendar."):
+        raise ValueError("Der Kalender für freie Tage muss eine calendar.*-Entität sein")
+    if not isinstance(task.months, list) or not all(_is_int(m) and 1 <= m <= 12 for m in task.months):
+        raise ValueError("Monate müssen zwischen 1 und 12 liegen")
+    if len(set(task.months)) != len(task.months):
+        raise ValueError("Jeder Monat darf nur einmal vorkommen")
+    if not isinstance(task.rules, list) or len(task.rules) > MAX_RULES:
+        raise ValueError(f"Eine Aufgabe kann höchstens {MAX_RULES} Regeln haben")
+    task.rules = [check_rule(rule) for rule in task.rules]
+    if task.rhythm != ON_DEMAND and any(r["effect"] == RULE_SET for r in task.rules):
+        raise ValueError("Nur Aufgaben „bei Bedarf“ können von außen gesetzt werden")
+
+
+def check_rule(rule: object) -> dict:
+    """Eine Regel prüfen und vollständig zurückgeben.
+
+    {effect: set | resolve, entity, label?, for_minutes?, dann entweder to (Zustand, optional from)
+    oder below / above (Zahl, wie bei numeric_state: echt kleiner / größer)}
+    """
+    if not isinstance(rule, dict):
+        raise ValueError("Eine Regel muss ein Objekt sein")
+    effect = rule.get("effect")
+    if effect not in RULE_EFFECTS:
+        raise ValueError("Die Wirkung einer Regel muss set oder resolve sein")
+    entity = rule.get("entity")
+    if not isinstance(entity, str) or "." not in entity.strip(".") or " " in entity:
+        raise ValueError("Eine Regel braucht eine Entität, z. B. sensor.beispiel")
+    to, from_ = _opt_text(rule.get("to")), _opt_text(rule.get("from"))
+    below, above = _opt_number(rule.get("below")), _opt_number(rule.get("above"))
+    if (to is None) == (below is None and above is None):
+        raise ValueError("Eine Regel braucht entweder einen Zustand (to) oder eine Schwelle (below/above)")
+    if from_ is not None and to is None:
+        raise ValueError("„from“ gibt es nur zusammen mit einem Zustand (to)")
+    if below is not None and above is not None and above >= below:
+        raise ValueError("Bei below und above muss above kleiner als below sein")
+    minutes = rule.get("for_minutes") or 0
+    if not _is_int(minutes) or not 0 <= minutes <= MAX_RULE_MINUTES:
+        raise ValueError(f"Die Dauer einer Regel muss zwischen 0 und {MAX_RULE_MINUTES} Minuten liegen")
+    label = _opt_text(rule.get("label"))
+    if label is not None and len(label) > MAX_LABEL:
+        raise ValueError(f"Der Name einer Regel darf höchstens {MAX_LABEL} Zeichen haben")
+    return {
+        "effect": effect,
+        "entity": entity.strip(),
+        "to": to,
+        "from": from_,
+        "below": below,
+        "above": above,
+        "for_minutes": minutes,
+        "label": label,
+    }
+
+
+def _opt_text(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, (str, int, float)) or isinstance(value, bool):
+        raise ValueError("Zustände und Namen in Regeln müssen Text sein")
+    text = str(value).strip()
+    return text or None
+
+
+def _opt_number(value: object) -> float | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise ValueError("Schwellen müssen Zahlen sein")
+    try:
+        number = float(value)
+    except (TypeError, ValueError) as err:
+        raise ValueError("Schwellen müssen Zahlen sein") from err
+    if math.isnan(number) or math.isinf(number):
+        raise ValueError("Schwellen müssen Zahlen sein")
+    return int(number) if number.is_integer() else number
+
+
+def rule_holds(rule: dict, state: str | None) -> bool | None:
+    """Ob ein Zustand die Bedingung der Regel erfüllt.
+
+    None: Zustand ungültig (unbekannt, nicht verfügbar, keine Zahl).
+    """
+    if state is None or state in INVALID_STATES:
+        return None
+    if rule.get("to") is not None:
+        return state == rule["to"]
+    try:
+        value = float(state)
+    except ValueError:
+        return None
+    if rule.get("below") is not None and not value < rule["below"]:
+        return False
+    return not (rule.get("above") is not None and not value > rule["above"])
+
+
+def rule_fires(rule: dict, old: str | None, new: str | None) -> bool:
+    """Ob ein Wechsel von `old` nach `new` die Regel auslöst: aus einem gültigen Zustand ohne Bedingung hinein.
+
+    Wechsel aus oder nach unbekannt / nicht verfügbar zählen nicht, sonst löst jeder Neustart aus.
+    """
+    if rule_holds(rule, new) is not True or rule_holds(rule, old) is not False:
+        return False
+    return rule.get("from") is None or old == rule["from"]
+
+
+def is_away(away_from: str | None, away_until: str | None, day: date) -> bool:
+    """Ob ein Aussetzen von `away_from` bis einschließlich `away_until` (None: offen) den Tag umfasst."""
+    if away_from is None or day.isoformat() < away_from:
+        return False
+    return away_until is None or day.isoformat() <= away_until
 
 
 def check_person(person: Person) -> None:
@@ -297,6 +428,12 @@ def check_person(person: Person) -> None:
         raise ValueError("Kalender müssen calendar.*-Entitäten sein")
     if person.load_calendar is not None and not str(person.load_calendar).startswith("calendar."):
         raise ValueError("Der Kalender für besondere Tage muss eine calendar.*-Entität sein")
+    for value in (person.away_from, person.away_until):
+        if value is not None:
+            try:
+                date.fromisoformat(value)
+            except (TypeError, ValueError) as err:
+                raise ValueError("Daten fürs Aussetzen müssen als JJJJ-MM-TT angegeben werden") from err
     if not all(isinstance(k, str) and k.strip() for k in person.load_keywords):
         raise ValueError("Stichworte dürfen nicht leer sein")
     if not isinstance(person.prefs, dict) or not all(
@@ -565,6 +702,8 @@ def is_due(task: Task, day: date) -> bool:
     if not task.active or task.rhythm == ON_DEMAND:
         return False
     if task.start is not None and day.isoformat() < task.start:
+        return False
+    if task.months and day.month not in task.months:
         return False
     if task.rhythm == DAILY:
         return True

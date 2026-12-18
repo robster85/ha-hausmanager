@@ -275,6 +275,18 @@ set_task:
           max: 10080
           unit_of_measurement: min
           mode: box
+    skip_calendar:
+      selector:
+        entity:
+          domain: calendar
+    months:
+      selector:
+        select:
+          multiple: true
+          options: ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+    rules:
+      selector:
+        object:
     active:
       selector:
         boolean:
@@ -294,3 +306,41 @@ import_data:
         object:
 export_data:
 new_season:
+suspend:
+  fields:
+    task_id:
+      selector:
+        text:
+    person:
+      selector:
+        text:
+    until:
+      selector:
+        date:
+resume:
+  fields:
+    task_id:
+      selector:
+        text:
+    person:
+      selector:
+        text:
+resolve:
+  fields:
+    occurrence_id:
+      selector:
+        text:
+    task_id:
+      selector:
+        text:
+          multiple: true
+claim:
+  fields:
+    occurrence_id:
+      required: true
+      selector:
+        text:
+    person:
+      required: true
+      selector:
+        text:

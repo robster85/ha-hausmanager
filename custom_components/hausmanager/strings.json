@@ -30,12 +30,16 @@
         "data": {
           "auto_assign": "Assign automatically",
           "age_shares": "Share by age",
-          "experiences": "Shared treats"
+          "experiences": "Shared treats",
+          "household_entity": "Suspend the household while",
+          "household_state": "has this state"
         },
         "data_description": {
           "auto_assign": "New to-do items go to whoever is eligible, has time and has done the least this week relative to their share. Manually assigned items stay as they are.",
           "age_shares": "For children with a birthday: from age:share, e.g. 6:20, 8:25. Younger children get the first step.",
-          "experiences": "When the family star is reached, the children take turns choosing one of these."
+          "experiences": "When the family star is reached, the children take turns choosing one of these.",
+          "household_entity": "Optional, e.g. a mode helper. While it has the state below, no new tasks are created and the days do not count towards the weekly goal.",
+          "household_state": "Exactly as Home Assistant shows it, e.g. the name of an option."
         }
       },
       "person_add": {
@@ -230,7 +234,8 @@
     "error": {
       "invalid": "{error}",
       "person_exists": "A person with this name already exists.",
-      "task_exists": "A task with this name already exists."
+      "task_exists": "A task with this name already exists.",
+      "household": "Entity and state belong together: fill in both or leave both empty."
     },
     "abort": {
       "not_loaded": "Hausmanager is not loaded.",
@@ -600,6 +605,18 @@
         "thanks": {
           "name": "Thank-you line",
           "description": "Shown when ticking it off, e.g. what is better now. Optional."
+        },
+        "skip_calendar": {
+          "name": "Not on days with an event in",
+          "description": "Calendar entity. Optional. No task on days with an event in it, e.g. a calendar of days off. If the calendar cannot be read, every day counts."
+        },
+        "months": {
+          "name": "Only in these months",
+          "description": "1 = January … 12 = December. Empty: all year."
+        },
+        "rules": {
+          "name": "Rules from outside",
+          "description": "List: {effect: set or resolve, entity, to (state) or below/above (number), optional from, for_minutes, label}. set creates an on-demand task (follow-ups: release only), resolve completes its open occurrence without points; whoever did it can claim it for 12 hours."
         }
       }
     },
@@ -638,6 +655,66 @@
     "new_season": {
       "name": "Start a new season",
       "description": "Ends the current season now: gems go to the treasure chest, the season starts again with a ruby. Level and total stars stay."
+    },
+    "suspend": {
+      "name": "Suspend",
+      "description": "Suspend from today: a task, a person or (with neither) the whole household. Person: gets nothing assigned, own duties rest, open tasks go to the others, goals stay. Household: no new tasks, the days do not count towards the weekly goal.",
+      "fields": {
+        "task_id": {
+          "name": "Task",
+          "description": "ID of the task. Without an end date it is paused."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID of the person."
+        },
+        "until": {
+          "name": "Until (inclusive)",
+          "description": "Empty: until resumed."
+        }
+      }
+    },
+    "resume": {
+      "name": "Resume",
+      "description": "End a suspension: a task, a person or (with neither) the household. What is due today is created right away.",
+      "fields": {
+        "task_id": {
+          "name": "Task",
+          "description": "ID of the task."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID of the person."
+        }
+      }
+    },
+    "resolve": {
+      "name": "Resolved by itself",
+      "description": "Complete open occurrences because the need is gone: without person and points. Whoever did it can claim it for 12 hours.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Occurrence",
+          "description": "ID of an open occurrence."
+        },
+        "task_id": {
+          "name": "Tasks",
+          "description": "IDs of the tasks whose open occurrences are resolved."
+        }
+      }
+    },
+    "claim": {
+      "name": "Who did it?",
+      "description": "Credit an occurrence that resolved by itself to a person afterwards, up to 12 hours later.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Occurrence",
+          "description": "ID of the occurrence."
+        },
+        "person": {
+          "name": "Person",
+          "description": "ID of the person who did it."
+        }
+      }
     }
   }
 }

@@ -35,6 +35,8 @@ PERSON_KEYS = {
     "color",
     "points",
     "show_points",
+    "away",
+    "away_until",
     "level",
     "stars",
     "stars_total",
@@ -75,6 +77,9 @@ ITEM_KEYS = {
     "max_postpone_days",
     "pulled_from",
     "until",
+    "reason",
+    "resolved",
+    "claim_until",
 }
 
 

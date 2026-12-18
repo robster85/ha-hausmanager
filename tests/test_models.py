@@ -490,3 +490,25 @@ def test_week_record_and_streak():
     assert m.streak([]) == 0
     assert m.streak([record, missed, record, record]) == 2
     assert m.streak([record, record, missed]) == 0
+
+
+def test_months_and_rules():
+    assert not m.is_due(task(rhythm=m.DAILY, months=[5, 6]), date(2026, 12, 19))
+    assert m.is_due(task(rhythm=m.DAILY, months=[12]), date(2026, 12, 19))
+    rule = m.check_rule({"effect": "set", "entity": "sensor.beispiel", "below": "2"})
+    assert rule["below"] == 2 and rule["for_minutes"] == 0
+    assert m.rule_fires(rule, "3", "1") and not m.rule_fires(rule, "1", "0")
+    assert not m.rule_fires(rule, "unknown", "1") and m.rule_holds(rule, "abc") is None
+    state = m.check_rule({"effect": "resolve", "entity": "sensor.beispiel", "to": "an", "from": "aus"})
+    assert m.rule_fires(state, "aus", "an") and not m.rule_fires(state, "halb", "an")
+    for bad in (
+        {"effect": "kaputt", "entity": "sensor.beispiel", "to": "an"},
+        {"effect": "set", "entity": "beispiel", "to": "an"},
+        {"effect": "set", "entity": "sensor.beispiel", "to": "an", "below": 1},
+        {"effect": "set", "entity": "sensor.beispiel", "below": 1, "above": 5},
+        {"effect": "set", "entity": "sensor.beispiel", "to": "an", "for_minutes": 2000},
+    ):
+        with pytest.raises(ValueError):
+            m.check_rule(bad)
+    assert m.is_away("2026-12-19", None, date(2026, 12, 30))
+    assert not m.is_away("2026-12-19", "2026-12-20", date(2026, 12, 21))

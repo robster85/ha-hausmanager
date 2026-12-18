@@ -31,6 +31,8 @@ MONTH_INTERVALS = {MONTHLY: 1, QUARTERLY: 3, HALF_YEARLY: 6, YEARLY: 12}
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 WEEK_PARITIES = ("even", "odd")
+# Bezugspunkt der fortlaufenden Wochenzählung für „alle 2 Wochen“ (ein Montag)
+WEEK_ANCHOR = date(2001, 1, 1)
 TIMES_OF_DAY = ("morning", "afternoon", "evening")
 
 # Zeitfenster der Tageszeiten (lokale Zeit). Wer darin einen Kalendertermin hat,
@@ -574,8 +576,7 @@ def is_due(task: Task, day: date) -> bool:
         if day.weekday() not in weekdays:
             return False
         parity = task.week_parity or "even"
-        week_is_even = day.isocalendar().week % 2 == 0
-        return week_is_even == (parity == "even")
+        return week_is_even(day) == (parity == "even")
 
     months = MONTH_INTERVALS.get(task.rhythm)
     if months is None:
@@ -585,6 +586,21 @@ def is_due(task: Task, day: date) -> bool:
     if task.last_done is None:
         return True
     return day >= add_months(date.fromisoformat(task.last_done), months)
+
+
+def week_number(day: date) -> int:
+    """Fortlaufende Wochennummer: Woche 1 beginnt am Montag, 1. Januar 2001.
+
+    Anders als die Kalenderwoche springt sie zum Jahreswechsel nicht zurück, so bleibt
+    „alle 2 Wochen“ auch nach einem Jahr mit 53 Kalenderwochen im Takt. Bis Ende 2026
+    stimmt ihre Parität mit der Kalenderwoche überein.
+    """
+    return (day - WEEK_ANCHOR).days // 7 + 1
+
+
+def week_is_even(day: date) -> bool:
+    """Ob `day` in einer geraden Woche liegt (fortlaufend gezählt, siehe `week_number`)."""
+    return week_number(day) % 2 == 0
 
 
 def planned_points(

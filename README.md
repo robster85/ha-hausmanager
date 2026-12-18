@@ -23,7 +23,7 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil. Bei Kindern optional Geburtstag (dann gilt die Alterstabelle) und ein Zu- oder Abschlag. Punkte anzeigen ja/nein |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Kalenderwoche, Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Woche (gerade/ungerade), Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
 | Einstellungen | Automatisch zuteilen (ab Werk aus), Anteil nach Alter (Tabelle), gemeinsame Erlebnisse für den Familienstern |
 
 Aufgaben lassen sich bequemer in der Pflege-Ansicht der Karte anlegen und ändern (siehe unten). Personen, Anteile und Kalender gibt es nur hier.
@@ -90,7 +90,7 @@ Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne A
 |---|---|
 | Täglich | jeden Tag |
 | Wöchentlich | an jedem gewählten Wochentag (ohne Angabe Montag), z. B. Montag bis Freitag |
-| Alle 2 Wochen | an den gewählten Wochentagen in geraden oder ungeraden Kalenderwochen |
+| Alle 2 Wochen | an den gewählten Wochentagen in geraden oder ungeraden Wochen, fortlaufend gezählt (kein Sprung zum Jahreswechsel, bis Ende 2026 gleich der Kalenderwoche) |
 | Monatlich, Quartal, Halbjährlich, Jährlich | gezählt ab der letzten Erledigung, auf Wunsch nur an bestimmten Wochentagen |
 | Bei Bedarf | nie von selbst, nur über den Knopf oder `hausmanager.trigger` |
 
@@ -100,7 +100,7 @@ Mit „Erstmals fällig ab“ wird eine Aufgabe vor diesem Tag nie fällig. So l
 
 **Zeit dafür:** So viele Tage nach dem Fälligkeitstag gilt ein Termin noch nicht als überfällig. Ein Termin am Montag mit 6 Tagen Zeit steht auf der Karte mit „bis Sonntag“ und ist erst ab dem folgenden Montag überfällig. Ohne Angabe (0) ist er ab dem nächsten Tag überfällig.
 
-Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht.
+Neue Termine entstehen, sobald Home Assistant gestartet ist, und jede Nacht kurz nach Mitternacht. Von jeder Aufgabe gibt es höchstens einen offenen Termin und pro Tag höchstens einen neuen, auch nach einem Neustart. Erledigte Termine werden nach 35 Tagen gelöscht. Ändert sich eine Aufgabe (Pflege, `set_task`, `import_data`), ziehen die Termine von heute gleich mit: Ist sie heute nicht mehr fällig, fällt ihr heutiger Termin weg, solange ihn niemand angefasst hat (von Hand zugeteilt, verschoben, vorgezogen oder erledigt bleibt). Ist sie neu fällig, entsteht der Termin sofort.
 
 ## Folgeaufgaben
 

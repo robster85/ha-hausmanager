@@ -127,7 +127,7 @@
           "rhythm": "Rhythm",
           "duration": "Duration",
           "weekdays": "Weekdays",
-          "week_parity": "Calendar week",
+          "week_parity": "Week",
           "time_of_day": "Time of day",
           "eligible": "Who can do it",
           "default_assignee": "Fixed assignee",
@@ -149,7 +149,7 @@
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
           "duration": "1 point per started 5 minutes.",
           "weekdays": "Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them.",
-          "week_parity": "Only for every 2 weeks.",
+          "week_parity": "Only for every 2 weeks. Counted continuously, no jump at the turn of the year; until the end of 2026 the same as the calendar week.",
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
@@ -181,7 +181,7 @@
           "rhythm": "Rhythm",
           "duration": "Duration",
           "weekdays": "Weekdays",
-          "week_parity": "Calendar week",
+          "week_parity": "Week",
           "time_of_day": "Time of day",
           "eligible": "Who can do it",
           "default_assignee": "Fixed assignee",
@@ -203,7 +203,7 @@
           "rhythm": "Monthly and longer rhythms count from the last completion. On demand: only via button or action.",
           "duration": "1 point per started 5 minutes.",
           "weekdays": "Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them.",
-          "week_parity": "Only for every 2 weeks.",
+          "week_parity": "Only for every 2 weeks. Counted continuously, no jump at the turn of the year; until the end of 2026 the same as the calendar week.",
           "eligible": "Empty means everyone.",
           "default_assignee": "Without: the only eligible person, otherwise the family list.",
           "max_postpone_days": "0 means it cannot be postponed.",
@@ -264,8 +264,8 @@
     },
     "week_parity": {
       "options": {
-        "even": "Even calendar weeks",
-        "odd": "Odd calendar weeks"
+        "even": "Even weeks (counted continuously)",
+        "odd": "Odd weeks (counted continuously)"
       }
     },
     "time_of_day": {
@@ -534,8 +534,8 @@
           "description": "List of weekdays (mon … sun). Weekly and every 2 weeks: due on each of these days (default Monday), e.g. Monday to Friday. Monthly and longer: only on these days. Daily ignores them."
         },
         "week_parity": {
-          "name": "Calendar week",
-          "description": "Only for every 2 weeks."
+          "name": "Week",
+          "description": "Only for every 2 weeks. Counted continuously, no jump at the turn of the year; until the end of 2026 the same as the calendar week."
         },
         "time_of_day": {
           "name": "Time of day",

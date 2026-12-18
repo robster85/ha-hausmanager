@@ -120,6 +120,19 @@ def test_biweekly_parity():
     assert m.is_due(odd, fri_odd) and not m.is_due(odd, fri_even)
 
 
+def test_biweekly_keeps_rhythm_over_53_week_year():
+    # 2026 hat KW 53: nach der Kalenderwoche käme „ungerade“ am 1.1. und 8.1. direkt hintereinander
+    odd = task(rhythm=m.BIWEEKLY, weekdays=[4], week_parity="odd")
+    even = task(rhythm=m.BIWEEKLY, weekdays=[4], week_parity="even")
+    fridays = [date(2026, 12, 18) + timedelta(weeks=n) for n in range(6)]
+    assert [m.is_due(odd, d) for d in fridays] == [True, False, True, False, True, False]
+    assert [m.is_due(even, d) for d in fridays] == [False, True, False, True, False, True]
+    assert m.week_number(date(2001, 1, 1)) == 1 and m.week_number(date(2001, 1, 8)) == 2
+    # Bis Ende 2026 gleich wie die Kalenderwoche
+    for day in (date(2026, 1, 1), date(2026, 6, 15), date(2026, 12, 31)):
+        assert m.week_is_even(day) == (day.isocalendar().week % 2 == 0)
+
+
 def test_monthly_and_longer_from_last_done():
     t = task(rhythm=m.MONTHLY, last_done="2026-11-20")
     assert not m.is_due(t, date(2026, 12, 19))

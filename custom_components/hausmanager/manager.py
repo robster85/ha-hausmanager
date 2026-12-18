@@ -610,6 +610,13 @@ class HausmanagerManager:
         if person_id is not None and person_id not in self.persons:
             raise HausmanagerError(f"Unbekannte Person: {person_id}")
 
+    def _done_today(self, task_id: str, iso: str) -> bool:
+        """Ob die Aufgabe heute schon erledigt oder übersprungen wurde."""
+        return any(
+            o.task_id == task_id and o.status != OPEN and (o.due == iso or (o.done_at or "")[:10] == iso)
+            for o in self.occurrences.values()
+        )
+
     def _has_open(self, task_id: str) -> bool:
         return any(o.task_id == task_id and o.status == OPEN for o in self.occurrences.values())
 
@@ -738,7 +745,10 @@ class HausmanagerManager:
         result = self._upsert_task(data)
         if self._calendars_stale(self.today()):
             await self.async_refresh_day_calendars()
+        created = self._sync_today([result[0].id])
         await self._commit()
+        if created and self.auto_assign:
+            await self.async_auto_assign()
         return result
 
     async def async_create_task(self, data: dict[str, Any]) -> Task:
@@ -769,12 +779,14 @@ class HausmanagerManager:
         """Mehrere Personen und Aufgaben auf einmal anlegen oder ändern. Alles oder nichts."""
         snapshot = (dict(self.persons), dict(self.tasks))
         counts = {"persons_created": 0, "persons_updated": 0, "tasks_created": 0, "tasks_updated": 0}
+        changed: list[str] = []
         try:
             for data in persons:
                 _, created = self._upsert_person(data)
                 counts["persons_created" if created else "persons_updated"] += 1
             for data in tasks:
-                _, created = self._upsert_task(data, check_then=False)
+                task, created = self._upsert_task(data, check_then=False)
+                changed.append(task.id)
                 counts["tasks_created" if created else "tasks_updated"] += 1
             # Erst am Ende: Folgeaufgaben dürfen auch weiter hinten im Import stehen
             self._check_then()
@@ -783,7 +795,10 @@ class HausmanagerManager:
             raise
         if self._calendars_stale(self.today()):
             await self.async_refresh_day_calendars()
+        created = self._sync_today(changed)
         await self._commit()
+        if created and self.auto_assign:
+            await self.async_auto_assign()
         return counts
 
     def catalog(self) -> dict[str, Any]:
@@ -1004,6 +1019,50 @@ class HausmanagerManager:
         await self._commit()
         if self.auto_assign:
             await self.async_auto_assign(day)
+        return created
+
+    def _sync_today(self, task_ids: list[str]) -> int:
+        """Nach einer Änderung an Aufgaben die Termine von heute nachziehen. Gibt die Zahl neuer Termine zurück.
+
+        Ist eine Aufgabe heute nicht mehr fällig (anderer Tag, andere Woche, pausiert), fällt ihr
+        heute entstandener Termin weg, solange niemand ihn angefasst hat. Ist sie neu fällig, entsteht
+        er gleich. Erst wenn die Termine für heute schon angelegt sind, sonst übernimmt das generate.
+        """
+        today = self.today()
+        iso = today.isoformat()
+        if not any(t.last_generated == iso for t in self.tasks.values()):
+            return 0
+        pulled = {o.task_id for o in self.occurrences.values() if o.pulled_from == iso}
+        created = 0
+        for task_id in dict.fromkeys(task_ids):
+            task = self.tasks.get(task_id)
+            if task is None:
+                continue
+            due = self.due_on(task, today)
+            if task.last_generated == iso and not due:
+                untouched = [
+                    o.id
+                    for o in self.occurrences.values()
+                    if o.task_id == task.id
+                    and o.status == OPEN
+                    and o.due == iso
+                    and not o.manual
+                    and not o.postponed
+                    and o.prev_due is None
+                    and o.pulled_from is None
+                    and o.pull_prev is None
+                    and o.after is None
+                ]
+                for occ_id in untouched:
+                    del self.occurrences[occ_id]
+                if not any(o.task_id == task.id and o.due == iso for o in self.occurrences.values()):
+                    task.last_generated = None
+            elif task.last_generated != iso and due:
+                task.last_generated = iso
+                if task.id not in pulled and not self._has_open(task.id) and not self._done_today(task.id, iso):
+                    occ = Occurrence(task_id=task.id, due=iso, assignee=self._initial_assignee(task))
+                    self.occurrences[occ.id] = occ
+                    created += 1
         return created
 
     def _prune(self, day: date) -> None:

@@ -127,7 +127,7 @@
           "rhythm": "Rhythmus",
           "duration": "Dauer",
           "weekdays": "Wochentage",
-          "week_parity": "Kalenderwoche",
+          "week_parity": "Woche",
           "time_of_day": "Tageszeit",
           "eligible": "Wer kommt infrage",
           "default_assignee": "Feste Zuständigkeit",
@@ -149,7 +149,7 @@
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
           "duration": "1 Punkt pro angefangene 5 Minuten.",
           "weekdays": "Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung.",
-          "week_parity": "Nur für „alle 2 Wochen“.",
+          "week_parity": "Nur für „alle 2 Wochen“. Gezählt wird fortlaufend, ohne Sprung zum Jahreswechsel; bis Ende 2026 gleich der Kalenderwoche.",
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
@@ -181,7 +181,7 @@
           "rhythm": "Rhythmus",
           "duration": "Dauer",
           "weekdays": "Wochentage",
-          "week_parity": "Kalenderwoche",
+          "week_parity": "Woche",
           "time_of_day": "Tageszeit",
           "eligible": "Wer kommt infrage",
           "default_assignee": "Feste Zuständigkeit",
@@ -203,7 +203,7 @@
           "rhythm": "Monatlich und länger zählt ab der letzten Erledigung. Bei Bedarf: nur über Knopf oder Aktion.",
           "duration": "1 Punkt pro angefangene 5 Minuten.",
           "weekdays": "Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung.",
-          "week_parity": "Nur für „alle 2 Wochen“.",
+          "week_parity": "Nur für „alle 2 Wochen“. Gezählt wird fortlaufend, ohne Sprung zum Jahreswechsel; bis Ende 2026 gleich der Kalenderwoche.",
           "eligible": "Leer heißt: alle.",
           "default_assignee": "Ohne Angabe: die einzige Person, die infrage kommt, sonst die Familienliste.",
           "max_postpone_days": "0 heißt: nicht aufschiebbar.",
@@ -264,8 +264,8 @@
     },
     "week_parity": {
       "options": {
-        "even": "Gerade Kalenderwochen",
-        "odd": "Ungerade Kalenderwochen"
+        "even": "Gerade Wochen (fortlaufend gezählt)",
+        "odd": "Ungerade Wochen (fortlaufend gezählt)"
       }
     },
     "time_of_day": {
@@ -534,8 +534,8 @@
           "description": "Liste der Wochentage (mon … sun). Wöchentlich und alle 2 Wochen: fällig an jedem dieser Tage (ohne Angabe Montag), z. B. Montag bis Freitag. Monatlich und länger: nur an diesen Tagen. Täglich: ohne Wirkung."
         },
         "week_parity": {
-          "name": "Kalenderwoche",
-          "description": "Nur für „alle 2 Wochen“."
+          "name": "Woche",
+          "description": "Nur für „alle 2 Wochen“. Gezählt wird fortlaufend, ohne Sprung zum Jahreswechsel; bis Ende 2026 gleich der Kalenderwoche."
         },
         "time_of_day": {
           "name": "Tageszeit",

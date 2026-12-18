@@ -16,7 +16,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.11.0";
+const CARD_VERSION = "0.12.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -696,6 +696,11 @@ function isoWeek(iso) {
   return 1 + Math.round((thursday - (dayNum(jan4) - weekdayOf(jan4) + 3)) / 7);
 }
 
+// Fortlaufende Woche wie im Backend: Woche 1 beginnt am Montag, 1. Januar 2001, kein Sprung zum Jahreswechsel
+const WEEK_ANCHOR = dayNum("2001-01-01");
+const weekNo = (iso) => Math.floor((dayNum(iso) - WEEK_ANCHOR) / 7) + 1;
+const weekEven = (iso) => weekNo(iso) % 2 === 0;
+
 function addMonths(iso, months) {
   const m = +iso.slice(5, 7) - 1 + months;
   const year = +iso.slice(0, 4) + Math.floor(m / 12);
@@ -713,7 +718,7 @@ function isDue(t, iso) {
   const chosen = t.weekdays || [];
   const days = chosen.length ? chosen : [0];
   if (t.rhythm === "weekly") return days.includes(wd);
-  if (t.rhythm === "biweekly") return days.includes(wd) && (isoWeek(iso) % 2 === 0) === ((t.week_parity || "even") === "even");
+  if (t.rhythm === "biweekly") return days.includes(wd) && weekEven(iso) === ((t.week_parity || "even") === "even");
   const months = MONTHS_OF[t.rhythm];
   if (!months) return false;
   if (chosen.length && !chosen.includes(wd)) return false;
@@ -1276,14 +1281,17 @@ class PflegeView {
         <div class="pf-chips" role="group" aria-label="Wie oft">${PF_MONTHLY.map(([k, label]) => set("rhythm", k, label, d.rhythm === k)).join("")}</div></div>`;
     if (weekly) basics += `<div class="pf-field"><span class="pf-label">An welchen Tagen</span>${this._weekdayChips(p.weekdays, false)}</div>`;
     if (d.rhythm === "biweekly") {
-      const week = isoWeek(today);
-      basics += `<div class="pf-field"><span class="pf-label">Kalenderwoche</span>
-        <div class="pf-chips" role="group" aria-label="Kalenderwoche">${set("week_parity", "even", "Gerade", (d.week_parity || "even") === "even")}${set(
+      // Gespeichert wird gerade/ungerade (fortlaufend gezählt), gezeigt relativ zu dieser Woche
+      const now = weekEven(today) ? "even" : "odd";
+      const later = now === "even" ? "odd" : "even";
+      const parity = d.week_parity || "even";
+      basics += `<div class="pf-field"><span class="pf-label">Dran ab</span>
+        <div class="pf-chips" role="group" aria-label="Dran ab">${set("week_parity", now, "Diese Woche", parity === now)}${set(
           "week_parity",
-          "odd",
-          "Ungerade",
-          d.week_parity === "odd"
-        )}<span class="note pf-inline">Diese Woche ist KW ${week} (${week % 2 ? "ungerade" : "gerade"}).</span></div></div>`;
+          later,
+          "Nächste Woche",
+          parity === later
+        )}<span class="note pf-inline">Danach immer im Wechsel, auch über den Jahreswechsel.</span></div></div>`;
     }
     if (onDemand)
       basics += `<div class="pf-next"><span>Erscheint als Kachel auf der Karte und als Knopf in Home Assistant. Wer ihn drückt, legt den Termin an.</span></div>`;

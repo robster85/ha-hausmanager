@@ -30,6 +30,7 @@ from .schema import TASK_FIELDS
 def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_board_subscribe)
     websocket_api.async_register_command(hass, ws_complete)
+    websocket_api.async_register_command(hass, ws_claim)
     websocket_api.async_register_command(hass, ws_preferences)
     websocket_api.async_register_command(hass, ws_profiles_subscribe)
     websocket_api.async_register_command(hass, ws_profile_update)
@@ -85,6 +86,28 @@ async def ws_complete(hass: HomeAssistant, connection: websocket_api.ActiveConne
         return
     try:
         effects = await manager.async_complete(msg["occurrence_id"], msg.get("person"))
+    except HausmanagerError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], effects)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hausmanager/claim",
+        vol.Required("occurrence_id"): str,
+        vol.Required("person"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_claim(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """„Wer war's?“ nach dem Auflösen: der Person gutschreiben und die Effekte zurückgeben."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        effects = await manager.async_claim(msg["occurrence_id"], msg["person"])
     except HausmanagerError as err:
         connection.send_error(msg["id"], "invalid", str(err))
         return

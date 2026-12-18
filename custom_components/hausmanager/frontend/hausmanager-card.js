@@ -30,6 +30,7 @@ const GLYPHS = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   close: "M6 6l12 12M18 6L6 18",
   clock: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 7.5V12l3 2",
+  bolt: "M13 3L5 14h6l-1 7 8-11h-6z",
   skip: "M6 5.5l8.5 6.5L6 18.5zM18 5.5v13",
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3",
   sun: "M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8zM12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4",
@@ -174,6 +175,11 @@ h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .late { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 6px; background: var(--lateBg);
   color: var(--lateText); font-weight: 600; }
 .pulled { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--ink); }
+.why { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--ink); }
+.away { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.fam-note.away-note { display: flex; align-items: center; gap: 8px; margin-top: 0; padding: 8px 12px; border-radius: 12px; background: var(--chip); color: var(--text); }
+.chip.claim .chip-name { text-decoration: line-through; }
+.chip.claim .ring { background: var(--ink); color: var(--onInk); border-color: var(--ink); }
 .check { width: 48px; flex: none; display: flex; align-items: center; justify-content: center; border-radius: 0 14px 14px 0; }
 .ring { width: 28px; height: 28px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--ink); color: var(--ink); display: flex;
   align-items: center; justify-content: center; }
@@ -379,6 +385,7 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
 .pf-then { display: flex; align-items: center; gap: 10px; font-size: 14.5px; }
 .pf-then .ticon { width: 32px; height: 32px; --mdc-icon-size: 18px; }
 .pf-thenbox { display: flex; flex-direction: column; gap: 8px; }
+.pf-ruleform { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 12px; background: var(--chip); }
 .pf-x { width: 40px; height: 40px; }
 .pf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 160px)); gap: 10px; }
 .pf-switchrow { display: flex; align-items: center; gap: 6px; }
@@ -649,6 +656,38 @@ const PF_MONTHLY = [["monthly", "Jeden Monat"], ["quarterly", "Alle 3 Monate"], 
 const MONTHS_SHORT = { monthly: "monatlich", quarterly: "alle 3 Mon.", half_yearly: "alle 6 Mon.", yearly: "jährlich" };
 const STARS_PER_GEM = 6;
 const WEIGHTS = [["full", "Voll"], ["half", "Halb"], ["none", "Keine"]];
+const MONTH_NAMES = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+const MAX_RULES = 8;
+const MAX_RULE_MINUTES = 1440;
+const ENTITY_FORMAT = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+// Monate kurz: „Mär–Okt“ für zusammenhängende, sonst aufgezählt
+function monthsText(months) {
+  const m = [...(months || [])].sort((a, b) => a - b);
+  if (!m.length || m.length === 12) return "";
+  const runs = [];
+  for (const n of m) {
+    const last = runs[runs.length - 1];
+    if (last && n === last[1] + 1) last[1] = n;
+    else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? MONTH_NAMES[a - 1] : `${MONTH_NAMES[a - 1]}–${MONTH_NAMES[b - 1]}`)).join(", ");
+}
+
+// Eine Regel von außen als Satz, z. B. „Erscheint, wenn Gerät „fertig“ wird“
+function ruleText(r, name) {
+  const cond =
+    r.to != null
+      ? `„${r.to}“ wird`
+      : r.below != null && r.above != null
+        ? `zwischen ${r.above} und ${r.below} liegt`
+        : r.below != null
+          ? `unter ${r.below} fällt`
+          : `über ${r.above} steigt`;
+  const from = r.from != null ? ` (vorher „${r.from}“)` : "";
+  const mins = r.for_minutes ? `, ${r.for_minutes} min lang` : "";
+  return `${r.effect === "set" ? "Erscheint" : "Erledigt sich"}, wenn ${name || r.entity} ${cond}${from}${mins}`;
+}
 const WEIGHT_FACTOR = { full: 1, half: 0.5, none: 0 };
 const MAX_THANKS = 120;
 const MAX_WAIT = 7 * 24 * 60;
@@ -713,6 +752,7 @@ function addMonths(iso, months) {
 function isDue(t, iso) {
   if (!t.active || t.rhythm === "on_demand") return false;
   if (t.start && iso < t.start) return false;
+  if ((t.months || []).length && !t.months.includes(+iso.slice(5, 7))) return false;
   if (t.rhythm === "daily") return true;
   const wd = weekdayOf(iso);
   const chosen = t.weekdays || [];
@@ -728,11 +768,16 @@ function isDue(t, iso) {
 // Mit „nur an Tagen mit Termin“: Tage, die der Kalender kennt, zählen nur mit Termin; unbekannte Tage gelten
 function dueOn(t, iso, cal) {
   if (!isDue(t, iso)) return false;
-  if (!t.day_calendar || !cal) return true;
-  const c = (cal.calendars || []).find((x) => x.id === t.day_calendar);
-  const range = cal.calendar_range;
-  if (!c || !c.days || !range || iso < range[0] || iso > range[1]) return true;
-  return c.days.includes(iso);
+  if (!cal) return true;
+  // true / false: Termin oder keiner; null: weiß die Integration nicht, dann gilt der Tag
+  const has = (id) => {
+    const c = (cal.calendars || []).find((x) => x.id === id);
+    const range = cal.calendar_range;
+    if (!c || !c.days || !range || iso < range[0] || iso > range[1]) return null;
+    return c.days.includes(iso);
+  };
+  if (t.skip_calendar && has(t.skip_calendar) === true) return false;
+  return !t.day_calendar || has(t.day_calendar) !== false;
 }
 
 // Erster Tag ab morgen, an dem ein Termin entsteht. Heute ist schon verteilt
@@ -917,6 +962,10 @@ class PflegeView {
       max_postpone_days: d.max_postpone_days,
       deadline_days: d.deadline_days ?? 0,
       day_calendar: d.rhythm === "on_demand" ? null : d.day_calendar || null,
+      skip_calendar: d.rhythm === "on_demand" ? null : d.skip_calendar || null,
+      months: [...(d.months || [])].sort((a, b) => a - b),
+      // Erscheinen lassen geht nur bei „bei Bedarf“
+      rules: (d.rules || []).filter((r) => d.rhythm === "on_demand" || r.effect !== "set").map((r) => ({ ...r })),
       duration: d.duration,
       eligible: [...(d.eligible || [])],
       default_assignee: d.default_assignee || null,
@@ -951,6 +1000,8 @@ class PflegeView {
     const st = this.st;
     st.draft = JSON.parse(JSON.stringify({ ...t }));
     st.base = JSON.stringify(this._payload(st.draft));
+    st.rule = null;
+    st.ruleErr = "";
     st.seen = JSON.stringify(t);
     st.err = "";
   }
@@ -1158,12 +1209,15 @@ class PflegeView {
     if (t.point_weight === "none") marks.push([GLYPHS.starOff, "Ohne Punkte"]);
     else if (t.point_weight === "half") marks.push([GLYPHS.starHalf, "Halbe Punkte"]);
     if (t.day_calendar) marks.push([GLYPHS.calendar, "Nur an Tagen mit Termin"]);
+    if (t.skip_calendar) marks.push([GLYPHS.calendar, "Nicht an Tagen mit Termin"]);
+    if ((t.rules || []).length) marks.push([GLYPHS.bolt, (t.rules || []).map((r) => ruleText(r, this._entityName(r.entity))).join("; ")]);
     if (t.deadline_days) marks.push([GLYPHS.clock, `${plural(t.deadline_days, "Tag", "Tage")} Zeit dafür`]);
     if (t.then.length) marks.push([GLYPHS.arrow, `Danach: ${t.then.map((id) => (this._task(id) || { name: id }).name).join(", ")}`]);
     let line = marks
       .map(([d, label]) => `<span class="pf-mark" role="img" aria-label="${esc(label)}" title="${esc(label)}">${glyph(d, { size: 14, stroke: 2 })}</span>`)
       .join("");
     if (t.active && t.start && t.start > this._today()) line += `<span class="pf-tag">ab ${shortDate(t.start)}</span>`;
+    if (monthsText(t.months)) line += `<span class="pf-tag">${esc(monthsText(t.months))}</span>`;
     const who = this._who(t);
     const dark = this.card._dark;
     const people =
@@ -1373,6 +1427,13 @@ class PflegeView {
     );
     if (!onDemand) {
       html += row("Nur an Tagen mit Termin", this._calendarField(d));
+      html += row("Nicht an Tagen mit Termin", this._calendarField(d, "skip_calendar"));
+      html += row(
+        "Nur in diesen Monaten",
+        `<div class="pf-chips" role="group" aria-label="Monate">${this._chip(!(d.months || []).length, "month", "", "Ganzes Jahr")}${MONTH_NAMES.map((label, n) =>
+          this._chip((d.months || []).includes(n + 1), "month", n + 1, label, ' style="min-width:52px;justify-content:center"')
+        ).join("")}</div>`
+      );
       html += row(
         "Erstmals fällig ab",
         `<span class="pf-inline-row"><input id="pf-f-start" class="pf-input pf-date" type="date" data-pf-in="start" value="${esc(d.start || "")}" min="${today}">
@@ -1402,6 +1463,7 @@ class PflegeView {
       "pf-f-thanks"
     );
     html += row("Danach", this._thenField(p, t));
+    html += row("Von außen", this._rulesField(d, p));
     html += row(
       "Notiz",
       `<input id="pf-f-hint" class="pf-input" data-pf-in="trigger_hint" value="${esc(d.trigger_hint || "")}" maxlength="200" placeholder="z. B. was sie auslöst" autocomplete="off">`,
@@ -1470,16 +1532,108 @@ class PflegeView {
       </div>`;
   }
 
-  _calendarField(d) {
+  _calendarField(d, key = "day_calendar") {
+    const skip = key === "skip_calendar";
     const cals = (this.st.cat && this.st.cat.calendars) || [];
     if (!cals.length)
-      return `<div class="note pf-pad">Zum Beispiel nur an Arbeitstagen. Den Kalender wählst du einmal unter Konfigurieren (Aufgabe bearbeiten), danach steht er hier für alle Aufgaben zur Auswahl.</div>`;
-    const options = cals.map((c) => `<option value="${esc(c.id)}"${d.day_calendar === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
-    const note = d.day_calendar
-      ? "An Tagen ohne Termin in diesem Kalender entsteht keine Aufgabe, z. B. im Urlaub."
+      return `<div class="note pf-pad">${skip ? "Zum Beispiel nicht an freien Tagen." : "Zum Beispiel nur an Arbeitstagen."} Den Kalender wählst du einmal unter Konfigurieren (Aufgabe bearbeiten), danach steht er hier für alle Aufgaben zur Auswahl.</div>`;
+    const options = cals.map((c) => `<option value="${esc(c.id)}"${d[key] === c.id ? " selected" : ""}>${esc(c.name)}</option>`).join("");
+    const note = d[key]
+      ? skip
+        ? "An Tagen mit Termin in diesem Kalender entsteht keine Aufgabe, z. B. an freien Tagen."
+        : "An Tagen ohne Termin in diesem Kalender entsteht keine Aufgabe, z. B. im Urlaub."
       : "Weitere Kalender wählst du unter Konfigurieren (Aufgabe bearbeiten).";
-    return `<select class="pf-input" data-pf-in="day_calendar" aria-label="Nur an Tagen mit Termin im Kalender"><option value="">Jeden Tag nach Rhythmus</option>${options}</select>
+    const label = skip ? "Nicht an Tagen mit Termin im Kalender" : "Nur an Tagen mit Termin im Kalender";
+    return `<select class="pf-input" data-pf-in="${key}" aria-label="${label}"><option value="">${skip ? "Kein Kalender" : "Jeden Tag nach Rhythmus"}</option>${options}</select>
       <div class="note">${note}</div>`;
+  }
+
+  _entityName(id) {
+    const s = this.card._hass && this.card._hass.states[id];
+    return (s && s.attributes && s.attributes.friendly_name) || id;
+  }
+
+  // Regeln von außen: als Sätze, dazu ein kleines Formular für eine neue
+  _rulesField(d, p) {
+    const st = this.st;
+    const onDemand = d.rhythm === "on_demand";
+    const rules = p.rules || [];
+    const rows = rules
+      .map(
+        (r, n) => `<div class="pf-then"><span class="ticon" aria-hidden="true">${glyph(GLYPHS.bolt, { size: 16, stroke: 2 })}</span>
+          <span class="grow">${esc(ruleText(r, this._entityName(r.entity)))}${r.label ? `<span class="note"> · zeigt „${esc(r.label)}“</span>` : ""}</span>
+          <button class="round pf-x" data-pf="rule-del" data-v="${n}" aria-label="Regel entfernen">${glyph(GLYPHS.close, { size: 16, stroke: 2 })}</button></div>`
+      )
+      .join("");
+    const intro = onDemand
+      ? "Ein Zustand in Home Assistant lässt die Aufgabe erscheinen (Folgeschritte: nur freigeben) oder erledigt sie, wenn der Bedarf weg ist."
+      : "Ein Zustand in Home Assistant erledigt den offenen Termin, wenn der Bedarf weg ist.";
+    const r = st.rule;
+    let form = "";
+    if (r) {
+      const hass = this.card._hass;
+      const ents = hass ? Object.keys(hass.states).sort() : [];
+      const ent = hass && hass.states[r.entity];
+      const opts = ent ? [...new Set([...(ent.attributes.options || []), ent.state])] : [];
+      const effects = onDemand ? [["set", "Erscheint"], ["resolve", "Erledigt sich"]] : [["resolve", "Erledigt sich"]];
+      form = `<div class="pf-ruleform">
+          <div class="pf-chips" role="group" aria-label="Wirkung">${effects.map(([k, label]) => this._chip(r.effect === k, "rule-set", k, label, ' data-k="effect"')).join("")}</div>
+          <label class="pf-field"><span class="pf-label">Wenn diese Entität</span>
+            <input class="pf-input" data-pf-in="rule-entity" list="pf-ents" value="${esc(r.entity)}" placeholder="z. B. sensor.geraet" autocomplete="off" spellcheck="false">
+            <datalist id="pf-ents">${ents.map((e) => `<option value="${esc(e)}">${esc(this._entityName(e))}</option>`).join("")}</datalist></label>
+          ${ent ? `<div class="note">${esc(this._entityName(r.entity))}, gerade „${esc(ent.state)}“</div>` : ""}
+          <div class="pf-chips" role="group" aria-label="Bedingung">${[["to", "Zustand wird"], ["below", "fällt unter"], ["above", "steigt über"]]
+            .map(([k, label]) => this._chip(r.mode === k, "rule-set", k, label, ' data-k="mode"'))
+            .join("")}</div>
+          <div class="pf-two">
+            <label class="pf-field"><span class="pf-label">${r.mode === "to" ? "Zustand" : "Zahl"}</span>
+              <input class="pf-input" data-pf-in="rule-value" value="${esc(r.value)}" ${r.mode === "to" ? 'list="pf-rvals"' : 'inputmode="decimal"'} autocomplete="off">
+              <datalist id="pf-rvals">${opts.map((o) => `<option value="${esc(o)}"></option>`).join("")}</datalist></label>
+            <label class="pf-field"><span class="pf-label">mindestens Minuten</span>
+              <input class="pf-input" type="number" inputmode="numeric" min="0" max="${MAX_RULE_MINUTES}" data-pf-in="rule-min" value="${esc(r.minutes)}"></label>
+          </div>
+          ${r.effect === "set" ? `<label class="pf-field"><span class="pf-label">Grund auf der Karte (optional)</span>
+            <input class="pf-input" data-pf-in="rule-label" value="${esc(r.label)}" maxlength="40" placeholder="z. B. Gerät fertig" autocomplete="off"></label>` : ""}
+          ${st.ruleErr ? `<div class="pf-err" role="alert">${esc(st.ruleErr)}</div>` : ""}
+          <div class="pf-inline-row"><button class="action press pf-small" data-pf="rule-add">Regel übernehmen</button>
+            <button class="action press pf-small" data-pf="rule-cancel">Abbrechen</button></div>
+          <div class="note">Wechsel aus „unbekannt“ oder „nicht verfügbar“ zählen nicht, so löst ein Neustart nichts aus.${r.effect === "resolve" ? " Wer es war, kann es danach noch 12 Stunden lang sagen und bekommt die Punkte." : ""}</div>
+        </div>`;
+    }
+    return `<div class="pf-thenbox">
+        ${rules.length ? "" : `<div class="note">${intro}</div>`}
+        ${rows}
+        ${r ? form : rules.length < MAX_RULES ? `<button class="action press pf-small" data-pf="rule-new" style="align-self:flex-start">${glyph(GLYPHS.plus, { size: 16 })}Regel hinzufügen</button>` : ""}
+        ${rules.length ? `<div class="note">Mehr geht mit einer Automation und den Aktionen hausmanager.trigger, release, resolve und suspend.</div>` : ""}
+      </div>`;
+  }
+
+  _addRule() {
+    const st = this.st;
+    const d = st.draft;
+    const r = st.rule;
+    if (!d || !r) return;
+    const entity = String(r.entity || "").trim();
+    const value = String(r.value ?? "").trim();
+    const minutes = r.minutes === "" ? 0 : Number(r.minutes);
+    let err = "";
+    if (!ENTITY_FORMAT.test(entity)) err = "Die Entität schreibt man z. B. so: sensor.geraet";
+    else if (!value) err = r.mode === "to" ? "Welcher Zustand?" : "Welche Zahl?";
+    else if (r.mode !== "to" && !Number.isFinite(Number(value.replace(",", ".")))) err = "Hier gehört eine Zahl hin.";
+    else if (!isInt(minutes, 0, MAX_RULE_MINUTES)) err = `Minuten gehen von 0 bis ${MAX_RULE_MINUTES}.`;
+    if (err) {
+      st.ruleErr = err;
+      this._renderEdit(true);
+      return;
+    }
+    const rule = { effect: r.effect, entity, for_minutes: minutes };
+    if (r.mode === "to") rule.to = value;
+    else rule[r.mode] = Number(value.replace(",", "."));
+    if (r.effect === "set" && String(r.label || "").trim()) rule.label = String(r.label).trim();
+    d.rules = [...(d.rules || []), rule];
+    st.rule = null;
+    st.ruleErr = "";
+    this._renderEdit(true);
   }
 
   _whoNote(d) {
@@ -1512,6 +1666,12 @@ class PflegeView {
       const cal = ((this.st.cat && this.st.cat.calendars) || []).find((c) => c.id === p.day_calendar);
       text += ` Nur an Tagen mit Termin in „${cal ? cal.name : p.day_calendar}“.`;
     }
+    if (p.skip_calendar) {
+      const cal = ((this.st.cat && this.st.cat.calendars) || []).find((c) => c.id === p.skip_calendar);
+      text += ` Nicht an Tagen mit Termin in „${cal ? cal.name : p.skip_calendar}“.`;
+    }
+    if (monthsText(p.months)) text += ` Nur ${monthsText(p.months)}.`;
+    for (const r of p.rules || []) text += ` ${ruleText(r, this._entityName(r.entity))}.`;
     if (p.own_duty) text += " Eigene Pflicht.";
     if (p.then.length) text += ` Danach: ${p.then.map((id) => (this._task(id) || { name: id }).name).join(", ")}.`;
     if (!p.active) text += " Pausiert.";
@@ -1526,6 +1686,9 @@ class PflegeView {
     if (p.max_postpone_days === 0) x.push("nicht aufschiebbar");
     if (p.deadline_days > 0) x.push("Zeit dafür");
     if (p.day_calendar) x.push("nur an Tagen mit Termin");
+    if (p.skip_calendar) x.push("nicht an Tagen mit Termin");
+    if (monthsText(p.months)) x.push(`nur ${monthsText(p.months)}`);
+    if ((p.rules || []).length) x.push(plural(p.rules.length, "Regel von außen", "Regeln von außen"));
     if (p.start && p.start > this._today()) x.push(`ab ${shortDate(p.start)}`);
     if (p.own_duty) x.push("eigene Pflicht");
     if (p.point_weight === "half") x.push("halbe Punkte");
@@ -1813,6 +1976,39 @@ class PflegeView {
       case "step":
         this._step(el.dataset.k, Number(el.dataset.d));
         break;
+      case "month": {
+        if (!d) return;
+        const n = Number(v);
+        const months = d.months || [];
+        d.months = !v ? [] : months.includes(n) ? months.filter((x) => x !== n) : [...months, n].sort((a, b) => a - b);
+        if (d.months.length === 12) d.months = [];
+        this._renderEdit(true);
+        break;
+      }
+      case "rule-new":
+        if (!d) return;
+        st.rule = { effect: d.rhythm === "on_demand" ? "set" : "resolve", entity: "", mode: "to", value: "", minutes: 0, label: "" };
+        st.ruleErr = "";
+        this._renderEdit(true);
+        break;
+      case "rule-set":
+        if (!st.rule) return;
+        st.rule[el.dataset.k] = v;
+        this._renderEdit(true);
+        break;
+      case "rule-add":
+        this._addRule();
+        break;
+      case "rule-cancel":
+        st.rule = null;
+        st.ruleErr = "";
+        this._renderEdit(true);
+        break;
+      case "rule-del":
+        if (!d) return;
+        d.rules = (d.rules || []).filter((_, n) => n !== Number(v));
+        this._renderEdit(true);
+        break;
       case "then-del":
         if (!d) return;
         d.then = d.then.filter((x) => x !== v);
@@ -1907,9 +2103,21 @@ class PflegeView {
         d[k] = num(el.value);
         break;
       case "day_calendar":
-        d.day_calendar = el.value || null;
+      case "skip_calendar":
+        d[k] = el.value || null;
         this._renderEdit(true);
         return;
+      case "rule-entity":
+      case "rule-value":
+      case "rule-min":
+      case "rule-label": {
+        if (!st.rule) return;
+        const key = { "rule-entity": "entity", "rule-value": "value", "rule-min": "minutes", "rule-label": "label" }[k];
+        st.rule[key] = el.value;
+        // Nach der Wahl der Entität: ihre möglichen Zustände anbieten
+        if (k === "rule-entity" && changed) this._renderEdit(true);
+        return;
+      }
       case "start":
         d.start = el.value || null;
         break;
@@ -3036,6 +3244,8 @@ class HausmanagerCard extends HTMLElement {
   _familyLane(items) {
     const c = this._colors(FAMILY);
     const open = items.filter((i) => !i.assignee && i.status === "open").sort((a, b) => this._order(a, b));
+    // Hat sich von selbst erledigt und gehört niemandem: „Wer war's?“
+    const claims = items.filter((i) => !i.assignee && i.status === "done" && i.claim_until);
     const f = this._board.family;
     return `
       <section class="lane" data-lane="${FAMILY}" aria-label="Für alle" style="${laneStyle(c)}">
@@ -3048,12 +3258,39 @@ class HausmanagerCard extends HTMLElement {
           <span class="count">${open.length ? `${open.length} offen` : ""}</span>
           ${this._familyStar(f)}
         </div>
+        ${this._awayNote()}
         ${this._familyNote(f)}
         <div class="fam-items">
           ${open.map((i) => this._chip(i, FAMILY)).join("")}
-          ${open.length ? "" : `<div class="fam-empty">Gerade nichts offen.</div>`}
+          ${claims.map((i) => this._claimChip(i)).join("")}
+          ${open.length || claims.length ? "" : `<div class="fam-empty">Gerade nichts offen.</div>`}
         </div>
       </section>`;
+  }
+
+  // Haushalt ausgesetzt: keine neuen Aufgaben, die Tage zählen nicht zum Wochenziel
+  _awayNote() {
+    const b = this._board;
+    if (!b || !b.household_away) return "";
+    const until = b.household_until ? ` bis ${shortDate(b.household_until)}` : "";
+    return `<div class="fam-note away-note" role="status">${glyph(GLYPHS.clock, { size: 18 })}<span>Pause für alle${esc(until)}: Es kommen keine neuen Aufgaben dazu, und die Tage zählen nicht zum Wochenziel.</span></div>`;
+  }
+
+  // Erledigt, aber ohne Namen: antippen und sagen, wer es war
+  _claimChip(i) {
+    return `
+      <div class="chip claim" data-chip="${esc(i.id)}">
+        <button class="chip-main press" data-act="open" data-id="${esc(i.id)}" aria-label="${esc(`${i.name} hat sich erledigt. Wer war es?`)}">
+          <span class="ticon" aria-hidden="true">${this._icon(i)}</span>
+          <span class="chip-text">
+            <span class="chip-name clamp">${esc(i.name)}</span>
+            <span class="meta"><span>hat sich erledigt · Wer war's?</span></span>
+          </span>
+        </button>
+        <button class="check press" data-act="open" data-id="${esc(i.id)}" aria-label="${esc(`${i.name}: Wer war es?`)}">
+          <span class="ring done" aria-hidden="true">${glyph(GLYPHS.check, { size: 16, stroke: 2.6 })}</span>
+        </button>
+      </div>`;
   }
 
   // Familienstern: alle zusammen gegen die Wochenarbeit, Ring in Prozent
@@ -3177,6 +3414,7 @@ class HausmanagerCard extends HTMLElement {
             ${avatar}
             <div class="grow">
               <h2>${esc(p.name)}</h2>
+              ${p.away ? `<div class="away">${glyph(GLYPHS.clock, { size: 13, stroke: 2 })}Pause${p.away_until ? ` bis ${esc(shortDate(p.away_until))}` : ""}</div>` : ""}
               ${stats}
             </div>
           </button>
@@ -3218,6 +3456,7 @@ class HausmanagerCard extends HTMLElement {
               ${i.late > 0 ? `<span class="late">${i.late >= LONG_WAIT_DAYS ? glyph(GLYPHS.hourglass, { size: 12, stroke: 2.2 }) : ""}${i.late === 1 ? "seit gestern" : `seit ${i.late} Tagen`}</span>` : ""}
               ${this._until(i) ? `<span>${esc(this._until(i))}</span>` : ""}
               ${this._pulledFrom(i) ? `<span class="pulled">${glyph(GLYPHS.pull, { size: 12, stroke: 2.2 })}von ${esc(this._pulledFrom(i))}</span>` : i.manual ? "<span>von Hand</span>" : ""}
+              ${i.reason ? `<span class="why">${glyph(GLYPHS.bolt, { size: 12, stroke: 2.2 })}${esc(i.reason)}</span>` : ""}
             </span>
           </span>
         </button>
@@ -3231,7 +3470,7 @@ class HausmanagerCard extends HTMLElement {
     const by = i.done_by;
     const c = this._colors(by || FAMILY);
     const time = clock(i.done_at);
-    const when = by && by !== i.assignee ? `${this._nameOf(by)} · ${time}` : time;
+    const when = i.claim_until ? "Wer war's?" : by && by !== i.assignee ? `${this._nameOf(by)} · ${time}` : time;
     const label = `${i.name}, erledigt${by ? ` von ${this._nameOf(by)}` : ""} um ${time}${i.from_family ? ", aus Für alle übernommen" : ""}. Antippen zum Öffnen.`;
     return `
       <button class="done-row" data-act="open" data-id="${esc(i.id)}" aria-label="${esc(label)}" style="${laneStyle(c)}">
@@ -3340,9 +3579,25 @@ class HausmanagerCard extends HTMLElement {
           </div>
           ${note ? `<div class="note">${note}</div>` : ""}
         </div>`;
+    } else if (si.claim_until) {
+      const time = clock(si.done_at);
+      const doers = this._persons()
+        .map((p) => {
+          const pc = this._colors(p.id);
+          return `
+            <button class="person press" data-act="claim" data-id="${esc(si.id)}" data-person="${esc(p.id)}" aria-label="${esc(`${p.name} war es`)}" style="${laneStyle(pc)}">
+              <span class="avatar" aria-hidden="true">${esc(p.name.charAt(0))}</span>
+              <span class="pname">${esc(p.name)}</span>
+            </button>`;
+        })
+        .join("");
+      body = `
+        <div class="done-text">${esc(`Hat sich um ${time} Uhr von selbst erledigt. Wer es war, bekommt die Punkte. Das geht bis ${si.claim_until.slice(0, 10) > this._board.today ? "morgen " : ""}${clock(si.claim_until)} Uhr.`)}</div>
+        <div class="group"><h3>Wer war es?</h3><div class="people">${doers}</div></div>`;
     } else {
       const time = clock(si.done_at);
       const text =
+        (si.resolved && !si.done_by ? "Hat sich von selbst erledigt. " : "") +
         (si.done_by
           ? `Erledigt von ${this._nameOf(si.done_by)} um ${time} Uhr${this._shows(si.done_by) ? `, ${ptsText(si.earned)}` : ""}.`
           : `Erledigt um ${time} Uhr, aber ohne Namen. Dafür gab es keine Punkte.`) +
@@ -3781,6 +4036,9 @@ class HausmanagerCard extends HTMLElement {
       case "doer":
         this._complete(id, el.dataset.person, el.getBoundingClientRect());
         break;
+      case "claim":
+        this._claim(id, el.dataset.person, el.getBoundingClientRect());
+        break;
       case "target":
         this._move(id, el.dataset.lane);
         break;
@@ -3956,6 +4214,24 @@ class HausmanagerCard extends HTMLElement {
 
   _service(service, data) {
     return this._hass.callService("hausmanager", service, data);
+  }
+
+  async _claim(id, person, rect) {
+    const item = this._item(id);
+    if (!item || !item.claim_until || !person) return;
+    this._ui.sheet = null;
+    this._renderSheet();
+    let res;
+    try {
+      res = await this._hass.callWS({ type: "hausmanager/claim", occurrence_id: id, person });
+    } catch (err) {
+      this._toast(this._errorText(err));
+      return;
+    }
+    if (!res) return;
+    const p = this._person(person) || { name: "", color: FAMILY_COLOR };
+    this._effects(res, p, rect);
+    this._toast(this._completeText(res, p));
   }
 
   async _complete(id, person, rect) {

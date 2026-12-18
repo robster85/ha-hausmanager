@@ -23,8 +23,8 @@ Unter *Hausmanager → Konfigurieren*:
 | Menüpunkt | Inhalt |
 |---|---|
 | Person hinzufügen / bearbeiten / entfernen | Name, Kind ja/nein, Farbe, optional eine `person`-Entität. Für die Zuteilung: Anteil an der Hausarbeit, Kalender, Puffer um Termine, Kalender und Stichworte für besondere Tage mit eigenem Anteil. Bei Kindern optional Geburtstag (dann gilt die Alterstabelle) und ein Zu- oder Abschlag. Punkte anzeigen ja/nein |
-| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Woche (gerade/ungerade), Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, aktiv |
-| Einstellungen | Automatisch zuteilen (ab Werk aus), Anteil nach Alter (Tabelle), gemeinsame Erlebnisse für den Familienstern |
+| Aufgabe hinzufügen / bearbeiten / entfernen | Name, Kategorie, Rhythmus, Dauer, Wochentage, Woche (gerade/ungerade), Tageszeit, wer infrage kommt, feste Zuständigkeit, max. Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Bereich, Hinweis zum Auslöser, Symbol für die Karte, erstmals fällig ab, Folgeaufgaben (danach) mit Wartezeit, nicht an Tagen mit Termin in einem Kalender, nur in bestimmten Monaten, aktiv. Regeln „von außen“ gibt es in der Pflege-Ansicht der Karte |
+| Einstellungen | Automatisch zuteilen (ab Werk aus), Anteil nach Alter (Tabelle), gemeinsame Erlebnisse für den Familienstern, Pause für alle über eine Entität und einen Zustand (z. B. ein `input_select` mit „Urlaub“) |
 
 Aufgaben lassen sich bequemer in der Pflege-Ansicht der Karte anlegen und ändern (siehe unten). Personen, Anteile und Kalender gibt es nur hier.
 
@@ -145,6 +145,46 @@ data:
 
 Nennt `release` mehrere Aufgaben, wird nur fällig, was davon gerade wartet. Wartet nichts, passiert nichts.
 
+## Von außen
+
+Aufgaben können auf Zustände in Home Assistant reagieren, ohne eigene Automation. Jede Aufgabe hat bis zu acht Regeln:
+
+| Feld | Bedeutung |
+|---|---|
+| `effect` | `set`: die Aufgabe wird fällig (nur bei „bei Bedarf“; bei Folgeaufgaben, die warten, wird stattdessen die wartende fällig). `resolve`: ein offener Termin hat sich von selbst erledigt |
+| `entity` | die Entität, deren Zustand zählt |
+| `to` / `from` | Zustandswechsel nach bzw. von einem Wert (eins von beiden oder beide) |
+| `below` / `above` | statt Zustand: Zahl fällt unter bzw. steigt über den Wert (strikt) |
+| `for_minutes` | so lange muss der neue Zustand mindestens anhalten (0 bis 1440) |
+| `label` | kurzer Grund, die Karte zeigt ihn am Termin (bis 40 Zeichen) |
+
+Wechsel aus oder nach `unknown`, `unavailable` oder leer zählen nicht, ein Neustart löst also nichts aus. Ein Termin, der schon offen ist, wird nicht doppelt angelegt.
+
+Hat sich ein Termin von selbst erledigt, ist er ohne Person und ohne Punkte erledigt. Zwölf Stunden lang fragt die Karte „Wer war's?“: wer sich meldet, bekommt die Punkte (`hausmanager.claim`). Danach bleibt er ohne Punkte erledigt.
+
+```yaml
+action: hausmanager.set_task
+data:
+  name: Beispiel ausräumen
+  rhythm: on_demand
+  duration: 10
+  rules:
+    - effect: set
+      entity: sensor.beispiel_geraet
+      to: fertig
+      label: Gerät fertig
+    - effect: resolve
+      entity: sensor.beispiel_geraet
+      to: läuft
+```
+
+Außerdem:
+
+- **Nicht an Tagen mit Termin** (`skip_calendar`): An Tagen mit einem Termin im genannten Kalender (z. B. freie Tage) ist die Aufgabe nicht fällig. Ist der Kalender nicht erreichbar, gilt die Aufgabe wie sonst.
+- **Nur in bestimmten Monaten** (`months`, 1 bis 12): sonst ruht die Aufgabe.
+- **Aussetzen** (`hausmanager.suspend`, `until` optional, einschließlich): eine Aufgabe ruht (ohne Enddatum pausiert, mit Enddatum erstmals wieder fällig am Tag danach). Eine Person bekommt nichts zugeteilt, ihre eigenen Pflichten ruhen, ihr Offenes geht an die anderen; die Ziele bleiben, wie sie sind. Ohne Aufgabe und Person gilt eine Pause für alle: Es kommen keine neuen Termine dazu, und die Tage zählen nicht zum Wochenziel (eine ganze Woche Pause ist eine Woche ohne Ziel). `hausmanager.resume` beendet das Aussetzen.
+- **Pause für alle über einen Zustand:** In den Einstellungen eine Entität und einen Zustand wählen. Solange die Entität diesen Zustand hat, gilt die Pause für alle.
+
 ## Zuteilung
 
 Wer einen Termin bekommt, entscheidet sich in dieser Reihenfolge:
@@ -203,6 +243,9 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück. Wartet die Aufgabe als Folgeaufgabe, wird stattdessen diese fällig |
 | `hausmanager.release` | Wartende Folgeaufgaben jetzt fällig machen: eine bestimmte (`occurrence_id`) oder alle wartenden der genannten Aufgaben (`task_id`), optional für eine Person; gibt `released` zurück |
 | `hausmanager.pull` | Aufgabe, die in den nächsten Tagen ansteht (`day`, ohne Angabe der nächste Tag bis eine Woche voraus), auf heute vorziehen, optional für eine Person. An ihrem Tag entsteht dann kein neuer Termin. Tägliche Aufgaben gehen nicht. Gibt `occurrence_id` zurück |
+| `hausmanager.resolve` | Offenen Termin als von selbst erledigt schließen, ohne Person und Punkte: einen bestimmten (`occurrence_id`) oder alle offenen der genannten Aufgaben (`task_id`); gibt `resolved` zurück |
+| `hausmanager.claim` | Von selbst Erledigtes innerhalb von 12 Stunden einer Person gutschreiben (`occurrence_id`, `person`) |
+| `hausmanager.suspend` / `resume` | Eine Aufgabe (`task_id`), eine Person (`person`) oder ohne beides alle aussetzen, optional bis `until`; `resume` hebt das auf |
 | `hausmanager.set_preference` | Vorliebe einer Person für eine Aufgabe setzen: `like`, `neutral` oder `dislike` |
 | `hausmanager.generate` | Fällige Termine sofort erzeugen |
 | `hausmanager.auto_assign` | Offene Termine ohne Person jetzt verteilen, auch wenn die Automatik aus ist; gibt `assigned` zurück |
@@ -270,12 +313,13 @@ data:
 | `hausmanager_task_completed` | `occurrence_id`, `task_id`, `task`, `person`, `points`, `from_family` (von der Familienliste übernommen), `helped_for` (für wen übernommen, sonst leer), `thanks` (Danke-Satz der Aufgabe), `fireworks`, `gems` (gerade erreichte Edelsteine). Wenn eine Person abgehakt hat, zusätzlich `total` (Punkte gesamt), `week_points`, `goal`, `full` (voller Anteil), `capped` / `was_capped` (Bonus dieser Woche jetzt / vorher schon voll), `gained` (neue Sterne), `reached` (Wochenziel gerade erreicht), `bonus_star` (gerade einen Bonusstern bekommen), `bonus_pot`, `stars` (Sterne der Saison), `level`, `level_up` und `day_done` (eigene Liste für heute leer). `fireworks` ist wahr bei Wochenziel, Bonusstern oder leerer Liste |
 | `hausmanager_task_undone` | `occurrence_id`, `task_id` |
 | `hausmanager_task_released` | `occurrence_id`, `task_id`, `task`, `person`: eine Folgeaufgabe ist fällig geworden, z. B. für eine Nachricht an die Person |
+| `hausmanager_task_resolved` | `occurrence_id`, `task_id`, `task`, `assignee`, `claim_until`: ein Termin hat sich von selbst erledigt |
 
 `hausmanager_task_completed` enthält außerdem `follow_ups`: die Folgeaufgaben, die dabei entstanden sind, mit `status` (`open` oder `waiting`), `ready_at` und `assignee`.
 
 Damit lassen sich Effekte auf dem Dashboard oder Ansagen auslösen.
 
-Für die Karte gibt es Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe. `hausmanager/profiles/subscribe` schickt fürs Profil je Person den Stand, den Verlauf der Saison (Punkte, Ziel und Stern je abgeschlossener Woche), die Zähler und die am häufigsten erledigten Aufgaben, `hausmanager/profile/update` (`person_id`, `name`, `color`, `show_points`) ändert Anzeigename, Farbe und ob Punkte angezeigt werden. Das Board enthält außerdem `family` (Familienstern: Punkte und Ziel aller zusammen, Prozent, Sterne, wer als Nächstes aussucht, die letzte Woche, die Erlebnisse), `age_rule` (ob die Alterstabelle gilt) und je Person `week_percent` und `show_points`. Geburtstage und Anteile stehen nicht darin. Anteile, Kalender und Stichworte gibt es dort nicht.
+Für die Karte gibt es Websocket-Befehle, die jeder angemeldete Benutzer nutzen darf: `hausmanager/board/subscribe` schickt die Anzeigedaten sofort und nach jeder Änderung (auch `upcoming`, die Vorschau auf morgen und übermorgen, und `waiting`, die wartenden Folgeaufgaben), `hausmanager/complete` (`occurrence_id`, `person`) hakt ab und gibt dieselben Daten wie das Event zurück, `hausmanager/claim` (`occurrence_id`, `person`) schreibt von selbst Erledigtes gut, `hausmanager/preferences` liefert für die Bewertungsrunde pro Person die Aufgaben mit ihrer Vorliebe. `hausmanager/profiles/subscribe` schickt fürs Profil je Person den Stand, den Verlauf der Saison (Punkte, Ziel und Stern je abgeschlossener Woche), die Zähler und die am häufigsten erledigten Aufgaben, `hausmanager/profile/update` (`person_id`, `name`, `color`, `show_points`) ändert Anzeigename, Farbe und ob Punkte angezeigt werden. Das Board enthält außerdem `family` (Familienstern: Punkte und Ziel aller zusammen, Prozent, Sterne, wer als Nächstes aussucht, die letzte Woche, die Erlebnisse), `age_rule` (ob die Alterstabelle gilt) und je Person `week_percent` und `show_points`. Geburtstage und Anteile stehen nicht darin. Anteile, Kalender und Stichworte gibt es dort nicht.
 
 Die Pflege-Ansicht nutzt drei Befehle nur für Admins: `hausmanager/catalog/subscribe` schickt alle Aufgaben mit ihren Einstellungen (dazu Personen nur mit Name und Farbe sowie die Bereiche), `hausmanager/task/save` legt eine Aufgabe an (ohne `task_id`, die ID entsteht aus dem Namen und überschreibt nie eine vorhandene) oder ändert sie (mit `task_id`, auch nur einzelne Felder), `hausmanager/task/remove` löscht sie.
 

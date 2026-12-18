@@ -290,3 +290,17 @@ async def test_household_service_whole_week_is_neutral(hass: HomeAssistant, free
     # Nächste Woche plant ohne die ausgesetzten Tage nicht vorab mit
     await _call(hass, "resume")
     assert len(_occs(entry, "beispiel_taglich")) == 1
+
+
+async def test_claim_over_websocket(hass: HomeAssistant, hass_ws_client: Any, freezer: FrozenDateTimeFactory) -> None:
+    client = await hass_ws_client(hass)  # vor dem Zeitsprung, sonst ist das Token abgelaufen
+    entry = await _setup(hass, freezer, [EMPTY])
+    await _state(hass, DEVICE, "fertig")
+    [occ] = _occs(entry, "beispiel_ausraumen")
+    await _state(hass, DEVICE, "läuft")
+    await client.send_json_auto_id({"type": "hausmanager/claim", "occurrence_id": occ.id, "person": "alex"})
+    msg = await client.receive_json()
+    assert msg["success"] and occ.done_by == "alex"
+    await client.send_json_auto_id({"type": "hausmanager/claim", "occurrence_id": occ.id, "person": "kim"})
+    msg = await client.receive_json()
+    assert not msg["success"] and msg["error"]["code"] == "invalid"

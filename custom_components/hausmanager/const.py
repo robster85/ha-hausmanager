@@ -23,6 +23,7 @@ SIGNAL_BOARD = "hausmanager_board"
 CARD_DIR = "frontend"
 CARD_URL_BASE = "/hausmanager_static"
 CARD_FILE = "hausmanager-card.js"
+EINKAUF_CARD_FILE = "hausmanager-einkauf-card.js"
 
 EVENT_TASK_COMPLETED = "hausmanager_task_completed"
 EVENT_TASK_UNDONE = "hausmanager_task_undone"

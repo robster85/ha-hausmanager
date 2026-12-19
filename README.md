@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.9.1. Eine Wochenplanung ist geplant.
+> Status: frühe Version 0.13.0. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -83,6 +83,33 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Pflege** (nur für Admins): alle Aufgaben in Reitern nach Rhythmus (täglich, wöchentlich, alle 2 Wochen, monatlich und seltener, bei Bedarf) oder nach Person (eigene Pflichten, immer diese Person, teilt sich mit anderen, für alle), jeweils mit Anzahl. In einem Reiter stehen die Aufgaben nach Kategorie gruppiert mit den Minuten pro Woche, Pausiertes zugeklappt am Ende. Jede Zeile zeigt wann, wie lange und wer, dazu Zeichen für eigene Pflicht, halbe oder keine Punkte, Kalender, Zeit dafür und Folgeschritt, und einen Schalter zum Pausieren. Die Suche geht über alle Reiter. Das Formular fasst die Aufgabe oben in einem Satz zusammen und nennt den nächsten Termin nach Plan. Darunter stehen Rhythmus, Tage, Tageszeit, Dauer und wer es macht (alle, ein Teil der Familie oder genau eine Person, dann fest). Unter „Mehr Einstellungen“: Kategorie, Bereich, Aufschub, Zeit dafür, nur an Tagen mit Termin in einem Kalender, erstmals fällig ab, eigene Pflicht, Punkte (voll, halb, keine), Danke-Satz, Folgeschritte mit Wartezeit, Notiz, aktiv. Steht eine Aufgabe nach dem Speichern woanders, sagt die Karte es vorher. Neu anlegen, duplizieren und löschen gehen dort auch; Löschen fragt nach, Erledigtes und Punkte bleiben. Auf einem gemeinsam genutzten Tablet mit Admin-Anmeldung blendet `pflege: false` den Knopf aus.
 
 Symbole kommen aus dem Feld „Symbol“ der Aufgabe (z. B. `mdi:broom`), ohne Angabe ein Besen. Die Karte bekommt nur Anzeigedaten: Anteile, Kalender und Stichworte für besondere Tage bleiben in der Integration.
+
+## Einkaufskarte
+
+Die Integration bringt eine zweite Karte mit, `custom:hausmanager-einkauf-card`, für das Einkaufen im Laden am Handy. Sie zeigt eine To-do-Liste nach Abteilungen sortiert, hakt mit einem Tippen ab (mit Rückgängig) und sammelt Abgehaktes unter „Im Wagen“. Oben trägt man Neues ein.
+
+Mit einer Mealie-Einkaufsliste liest die Karte Menge, Einheit und das Label des Lebensmittels als Abteilung. Neues trägt sie über `mealie.parse_ingredient` und `mealie.add_ingredient` ein, damit das Label greift. Jede andere To-do-Liste geht auch, dann ohne Abteilungen.
+
+Ohne Verbindung zeigt die Karte den letzten Stand. Was dann abgehakt oder eingetragen wird, holt sie nach, sobald Home Assistant wieder erreichbar ist. Ein Neustart der App ganz ohne Verbindung geht nicht, weil das Dashboard selbst von Home Assistant kommt.
+
+```yaml
+type: custom:hausmanager-einkauf-card
+entity: todo.beispiel_einkaufsliste
+title: Einkauf
+mealie_config_entry: 0123456789abcdef   # Eintrags-ID der Mealie-Integration, optional
+order:                                  # Abteilungen in Laufreihenfolge
+  - Obst & Gemüse
+  - Backwaren
+  - Milchprodukte
+other_label: Sonstiges                  # Einträge ohne Label
+actions:                                # optionale Knöpfe oben
+  - name: Bestellen
+    icon: mdi:cart-arrow-right
+    entity: script.beispiel
+    confirm: Offene Einträge übertragen?
+```
+
+Abteilungen, die nicht in `order` stehen, folgen alphabetisch, „Sonstiges“ steht immer am Ende.
 
 ## Rhythmen
 

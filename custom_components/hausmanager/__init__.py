@@ -44,6 +44,7 @@ from .const import (
     CARD_FILE,
     CARD_URL_BASE,
     DOMAIN,
+    EINKAUF_CARD_FILE,
     SERVICE_ASSIGN,
     SERVICE_AUTO_ASSIGN,
     SERVICE_CLAIM,
@@ -92,7 +93,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 
 
 async def _async_register_card(hass: HomeAssistant) -> None:
-    """Die Karte ausliefern und in jedem Dashboard laden, ohne Eintrag unter „Ressourcen“."""
+    """Die Karten ausliefern und in jedem Dashboard laden, ohne Eintrag unter „Ressourcen“."""
     if hass.http is None:
         return  # ohne Webserver, z. B. in Tests
     await hass.http.async_register_static_paths(
@@ -100,7 +101,8 @@ async def _async_register_card(hass: HomeAssistant) -> None:
     )
     version = (await async_get_integration(hass, DOMAIN)).version
     try:
-        add_extra_js_url(hass, f"{CARD_URL_BASE}/{CARD_FILE}?v={version}")
+        for card_file in (CARD_FILE, EINKAUF_CARD_FILE):
+            add_extra_js_url(hass, f"{CARD_URL_BASE}/{card_file}?v={version}")
     except KeyError:
         _LOGGER.warning("Frontend nicht geladen, die Hausmanager-Karte steht nicht zur Verfügung")
 

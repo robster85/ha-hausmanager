@@ -22,10 +22,10 @@
  *   mealie_config_entry: <entry_id>  für das Eintragen mit Label
  *   other_label: Sonstiges           Überschrift für Einträge ohne Label
  *   actions:                         Knöpfe oben, z. B. ein Skript
- *     - name: An Picnic
+ *     - name: Bestellen
  *       icon: mdi:cart-arrow-right
- *       entity: script.…
- *       confirm: Offene Einträge an Picnic schicken?
+ *       entity: script.…              (ein Skript wird abgewartet, seine Antwort
+ *       confirm: Wirklich übertragen?   `message` erscheint als Meldung)
  *
  * Wird von der Hausmanager-Integration ausgeliefert, braucht keine weiteren Dateien.
  */
@@ -443,13 +443,26 @@ class HausmanagerEinkaufCard extends HTMLElement {
       if (!a || !a.entity) return;
       if (!this._connected()) return this._toast("Geht erst wieder mit Verbindung.");
       if (a.confirm && !confirm(a.confirm === true ? `${a.name || a.entity} ausführen?` : a.confirm)) return;
-      const domain = a.entity.split(".")[0];
-      const service = domain === "script" ? "turn_on" : domain === "button" || domain === "input_button" ? "press" : "turn_on";
+      const [domain, objectId] = a.entity.split(".");
+      if (act.disabled) return;
+      act.disabled = true;
       try {
-        await this._call(domain, service, {}, { entity_id: a.entity });
-        this._toast(a.done_text || `${a.name || "Aktion"} gestartet`);
+        if (domain === "script") {
+          // Skript direkt aufrufen und warten: seine Antwort (message) kommt als Meldung
+          this._toast(`${a.name || "Skript"} läuft …`);
+          const res = await this._call("script", objectId, {}, null, true);
+          const msg = res && res.response && res.response.message;
+          this._toast(msg || a.done_text || `${a.name || "Skript"} fertig`);
+          this._scheduleFetch(0);
+        } else {
+          const service = domain === "button" || domain === "input_button" ? "press" : "turn_on";
+          await this._call(domain, service, {}, { entity_id: a.entity });
+          this._toast(a.done_text || `${a.name || "Aktion"} gestartet`);
+        }
       } catch (err) {
         this._toast("Hat nicht geklappt.");
+      } finally {
+        act.disabled = false;
       }
     }
   }
@@ -580,6 +593,7 @@ class HausmanagerEinkaufCard extends HTMLElement {
       .title { display: flex; align-items: center; gap: 8px; font-size: 1.35rem; font-weight: 600; flex: 1 1 auto; color: var(--primary-text-color); }
       .badge { font-size: .85rem; font-weight: 600; background: var(--primary-color); color: var(--text-primary-color, #fff); border-radius: 999px; padding: 1px 9px; }
       .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+      .act:disabled { opacity: .5; }
       .act { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--divider-color); background: none; color: var(--primary-text-color); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: .9rem; cursor: pointer; }
       .act ha-icon { --mdc-icon-size: 18px; color: var(--primary-color); }
       .status { display: flex; align-items: center; gap: 8px; margin: 4px 16px; padding: 8px 12px; border-radius: 10px; font-size: .9rem; background: var(--secondary-background-color); color: var(--secondary-text-color); }

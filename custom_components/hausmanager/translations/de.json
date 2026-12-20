@@ -336,7 +336,7 @@
     },
     "set_duration": {
       "name": "Zeitaufwand für einen Termin",
-      "description": "Setzt, wie lange dieser eine Termin dauert, höchstens die Hälfte der Aufgabendauer mehr oder weniger. Die Punkte gehen mit; Erledigtes lässt sich in der laufenden Woche noch ändern. Beim nächsten Mal gilt wieder der Katalogwert.",
+      "description": "Setzt, wie lange dieser eine Termin dauert, höchstens 30 Minuten mehr oder weniger als die Aufgabendauer, nie unter 5 Minuten. Die Punkte gehen mit; Erledigtes lässt sich in der laufenden Woche noch ändern. Beim nächsten Mal gilt wieder der Katalogwert.",
       "fields": {
         "occurrence_id": {
           "name": "Termin",

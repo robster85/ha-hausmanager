@@ -1848,7 +1848,7 @@ class HausmanagerManager:
     async def async_set_duration(self, occ_id: str, minutes: int | None, user_id: str | None = None) -> dict[str, Any]:
         """Zeitaufwand nur für diesen Termin setzen (None: zurück auf den Katalogwert).
 
-        Höchstens die Hälfte der Katalogdauer nach unten oder oben. Ist der Termin
+        Höchstens 30 Minuten weniger oder mehr als im Katalog, nie unter 5 Minuten. Ist der Termin
         schon erledigt, ändern sich seine Punkte mit; das geht nur in der laufenden Woche.
         """
         occ = self.get_occurrence(occ_id)

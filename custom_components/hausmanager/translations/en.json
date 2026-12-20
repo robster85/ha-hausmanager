@@ -336,7 +336,7 @@
     },
     "set_duration": {
       "name": "Set time for one item",
-      "description": "Sets how long this one to-do item takes, at most half the task's duration more or less. Points follow; a done item can be changed during the current week. Next time the catalog value applies again.",
+      "description": "Sets how long this one to-do item takes, at most 30 minutes more or less than the task's duration, never below 5 minutes. Points follow; a done item can be changed during the current week. Next time the catalog value applies again.",
       "fields": {
         "occurrence_id": {
           "name": "To-do item",

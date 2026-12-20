@@ -52,11 +52,11 @@ async def _set(hass: HomeAssistant, occ_id: str, minutes: int | None = None) -> 
     return await hass.services.async_call(DOMAIN, "set_duration", data, blocking=True, return_response=True)
 
 
-def test_bounds_are_half_up_and_down() -> None:
-    assert duration_bounds(20) == (10, 30)
-    assert duration_bounds(7) == (4, 10)
-    assert duration_bounds(1) == (1, 1)
-    assert duration_bounds(5) == (3, 7)
+def test_bounds_are_30_minutes_up_and_down() -> None:
+    assert duration_bounds(20) == (5, 50)
+    assert duration_bounds(60) == (30, 90)
+    assert duration_bounds(5) == (5, 35)
+    assert duration_bounds(3) == (3, 33)
 
 
 async def test_open_item_gets_its_own_time(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
@@ -72,8 +72,8 @@ async def test_open_item_gets_its_own_time(hass: HomeAssistant, freezer: FrozenD
         30,
         6,
         20,
-        10,
-        30,
+        5,
+        50,
     )
     assert item["can_adjust"] is True
     # Der Katalog bleibt, wie er ist
@@ -93,7 +93,7 @@ async def test_open_item_gets_its_own_time(hass: HomeAssistant, freezer: FrozenD
 async def test_limits(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     entry = await _setup(hass, freezer)
     occ = _open(entry, "beispiel_taglich")
-    for minutes in (9, 31):
+    for minutes in (4, 51):
         with pytest.raises(ServiceValidationError):
             await _set(hass, occ.id, minutes)
     assert occ.duration is None
@@ -169,6 +169,9 @@ async def test_websocket_for_everyone(
     assert occ.duration == 10 and occ.duration_user is not None
 
     await client.send_json_auto_id({"type": "hausmanager/set_duration", "occurrence_id": occ.id, "minutes": 11})
+    msg = await client.receive_json()
+    assert msg["success"] and occ.duration == 11
+    await client.send_json_auto_id({"type": "hausmanager/set_duration", "occurrence_id": occ.id, "minutes": 38})
     msg = await client.receive_json()
     assert not msg["success"] and msg["error"]["code"] == "invalid"
 

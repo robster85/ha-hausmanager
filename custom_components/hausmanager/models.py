@@ -59,8 +59,10 @@ MAX_THEN_WAIT = 7 * 24 * 60
 MAX_DEADLINE_DAYS = 60
 
 MINUTES_PER_POINT = 5
-# Zeitaufwand eines einzelnen Termins: höchstens um diesen Anteil der Katalogdauer nach unten oder oben
-MAX_DURATION_CHANGE = 0.5
+# Zeitaufwand eines einzelnen Termins: höchstens so viele Minuten weniger oder mehr als im Katalog,
+# aber nie unter MIN_DURATION (oder die Katalogdauer, wenn die kürzer ist)
+MAX_DURATION_CHANGE = 30
+MIN_DURATION = 5
 
 # Wochenziel und Bonus, gemessen am vollen Anteil einer Person an der Wochenarbeit
 GOAL_PERCENT = 90  # Wochenziel in Prozent des vollen Anteils
@@ -516,10 +518,9 @@ def weighted_points(task: Task, minutes: int | None = None) -> int:
 
 
 def duration_bounds(base: int) -> tuple[int, int]:
-    """Wie weit sich der Zeitaufwand eines Termins korrigieren lässt: höchstens die Hälfte nach unten oder oben."""
-    low = max(1, math.ceil(base * (1 - MAX_DURATION_CHANGE)))
-    high = max(base, math.floor(base * (1 + MAX_DURATION_CHANGE)))
-    return low, high
+    """Wie weit sich der Zeitaufwand eines Termins korrigieren lässt: höchstens 30 Minuten weniger oder mehr."""
+    low = max(min(base, MIN_DURATION), base - MAX_DURATION_CHANGE)
+    return low, base + MAX_DURATION_CHANGE
 
 
 def age_on(birthday: date, day: date) -> int:

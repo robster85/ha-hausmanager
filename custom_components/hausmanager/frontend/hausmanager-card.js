@@ -3938,7 +3938,7 @@ class HausmanagerCard extends HTMLElement {
       </div>`;
   }
 
-  // Zeitaufwand nur für diesen Termin: ±5 min, höchstens die Hälfte der Katalogdauer mehr oder weniger
+  // Zeitaufwand nur für diesen Termin: ±5 min, höchstens 30 min weniger oder mehr als im Katalog
   _durationGroup(si) {
     if (!si.can_adjust || si.base_duration == null) return "";
     const pending = this._ui.dur && this._ui.dur.id === si.id ? this._ui.dur : null;

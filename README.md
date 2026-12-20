@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.13.0. Eine Wochenplanung ist geplant.
+> Status: frühe Version 0.14.0. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -71,7 +71,8 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Kreis antippen:** abhaken, mit Konfetti, einem Danke (dem Danke-Satz der Aufgabe oder „… erledigt, danke!“), bei Übernommenem „für … übernommen“, dazu Feuerwerk und Hinweis auf Stern, Bonusstern, Edelstein oder Level. Bei „Für alle“ fragt die Karte, wer es war.
 - **Familienstern:** Ring in „Für alle“, wie viel der Wochenarbeit alle zusammen geschafft haben. Wer als Nächstes ein gemeinsames Erlebnis aussucht, steht darunter; nach einer geschafften Woche auch die Erlebnisse zur Wahl.
 - **Punkte ausblenden:** Wer im Profil „Punkte anzeigen“ ausschaltet, sieht in der eigenen Spalte keinen Ring, keine Sterne und keine Punkte mehr, und nach dem Abhaken nur das Danke. Gezählt wird weiter.
-- **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen. Bei Erledigtem: wieder öffnen.
+- **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen, Zeitaufwand anpassen. Bei Erledigtem: wieder öffnen.
+- **Zeitaufwand anpassen:** mit − und + in 5-Minuten-Schritten, nur für diesen einen Termin und höchstens die Hälfte der Katalogdauer weniger oder mehr. Die Punkte und die Wochenminuten der automatischen Zuteilung gehen mit. Erledigtes lässt sich in der laufenden Woche noch korrigieren; beim nächsten Termin gilt wieder der Katalogwert. Jeder darf das, auch ohne Adminrechte.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
 - **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.
 - **Als Nächstes:** Folgeaufgaben, die noch warten, mit Uhrzeit, ab der sie von selbst kommen. Antippen und eine Person wählen (oder automatisch verteilen) macht sie gleich fällig. Nach dem Abhaken nennt der Hinweis, was danach kommt.
@@ -265,6 +266,7 @@ Beispiel mit erfundenen Zahlen: Fallen in einer Woche 130 Punkte an und haben Al
 | `hausmanager.complete` | Termin abhaken, optional durch eine andere Person. Von der Familienliste aus wandert er zu dieser Person |
 | `hausmanager.undo` | Abhaken samt Punkten oder Überspringen rückgängig machen. Bei einem offenen Termin: das letzte Verschieben oder das Vorziehen zurücknehmen |
 | `hausmanager.postpone` | Termin um Tage verschieben, bis zum Maximum der Aufgabe |
+| `hausmanager.set_duration` | Zeitaufwand nur für diesen Termin (`minutes`, ±50 % der Dauer; leer oder 0 = Katalogwert). Erledigtes nur in der laufenden Woche, die Punkte gehen mit |
 | `hausmanager.skip` | Termin auslassen, ohne Punkte. Für den Rhythmus zählt er wie erledigt |
 | `hausmanager.assign` | Termin von Hand einer Person oder der Familienliste zuteilen. Die Automatik lässt ihn danach in Ruhe. Mit `manual: false` gilt er wieder als automatisch zugeteilt |
 | `hausmanager.trigger` | Aufgabe jetzt anlegen (z. B. aus einer Automation), optional für eine Person; gibt `occurrence_id` zurück. Wartet die Aufgabe als Folgeaufgabe, wird stattdessen diese fällig |

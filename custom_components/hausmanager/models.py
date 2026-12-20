@@ -59,6 +59,8 @@ MAX_THEN_WAIT = 7 * 24 * 60
 MAX_DEADLINE_DAYS = 60
 
 MINUTES_PER_POINT = 5
+# Zeitaufwand eines einzelnen Termins: höchstens um diesen Anteil der Katalogdauer nach unten oder oben
+MAX_DURATION_CHANGE = 0.5
 
 # Wochenziel und Bonus, gemessen am vollen Anteil einer Person an der Wochenarbeit
 GOAL_PERCENT = 90  # Wochenziel in Prozent des vollen Anteils
@@ -250,6 +252,10 @@ class Occurrence:
     on_time: bool | None = None  # erledigt bis zum Ende der Zeit dafür; None: nicht erledigt oder ohne Person
     reason: str | None = None  # von einer Regel gesetzt: ihr Anzeigename
     resolved_at: str | None = None  # von einer Regel aufgelöst (ISO-Zeitpunkt); danach kann man sagen, wer es war
+    # Zeitaufwand nur für diesen Termin (Minuten); None: der Wert aus dem Katalog
+    duration: int | None = None
+    duration_at: str | None = None  # wann zuletzt korrigiert (ISO-Zeitpunkt), für den Verlauf
+    duration_user: str | None = None  # wer korrigiert hat: Benutzer-ID in Home Assistant, für den Verlauf
 
     @classmethod
     def from_dict(cls, data: dict) -> Occurrence:
@@ -496,12 +502,22 @@ def points_for(duration_minutes: int) -> int:
     return max(1, math.ceil(duration_minutes / MINUTES_PER_POINT))
 
 
-def weighted_points(task: Task) -> int:
-    """Punkte einer Aufgabe nach ihrem Gewicht: halb zählt die halbe Dauer, keine gar nicht."""
+def weighted_points(task: Task, minutes: int | None = None) -> int:
+    """Punkte einer Aufgabe nach ihrem Gewicht: halb zählt die halbe Dauer, keine gar nicht.
+
+    `minutes`: Zeitaufwand dieses einen Termins statt der Dauer aus dem Katalog.
+    """
     weight = POINT_WEIGHTS.get(task.point_weight, 1.0)
     if weight <= 0:
         return 0
-    return points_for(math.ceil(task.duration * weight))
+    return points_for(math.ceil((task.duration if minutes is None else minutes) * weight))
+
+
+def duration_bounds(base: int) -> tuple[int, int]:
+    """Wie weit sich der Zeitaufwand eines Termins korrigieren lässt: höchstens die Hälfte nach unten oder oben."""
+    low = max(1, math.ceil(base * (1 - MAX_DURATION_CHANGE)))
+    high = max(base, math.floor(base * (1 + MAX_DURATION_CHANGE)))
+    return low, high
 
 
 def age_on(birthday: date, day: date) -> int:

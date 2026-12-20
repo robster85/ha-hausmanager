@@ -16,7 +16,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.13.0";
+const CARD_VERSION = "0.14.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -47,6 +47,8 @@ const GLYPHS = {
   neutral: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9 9v1.5M15 9v1.5M8.5 15h7",
   dislike: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM9 9v1.5M15 9v1.5M8.2 16.4a4.6 4.6 0 0 1 7.6 0",
   back: "M15 5l-7 7 7 7",
+  plus: "M12 5v14M5 12h14",
+  minus: "M5 12h14",
 };
 
 // Vorlieben: Reihenfolge der Knöpfe, Beschriftung, Farbe aus dem Thema
@@ -543,6 +545,15 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
   border-radius: 14px; background: var(--chip); font-weight: 600; }
 .action:disabled { opacity: .45; }
 .note { font-size: 12.5px; color: var(--muted); }
+.stepper { display: flex; align-items: center; gap: 10px; }
+.stepper .round { width: 48px; height: 48px; }
+.stepper .round:disabled { opacity: .35; }
+.stepper .value { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 48px; border-radius: 14px; background: var(--chip); }
+.stepper .mins { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper .sub { font-size: 12px; color: var(--muted); }
+.stepper .value.changed .mins { color: var(--ink); }
+.reset-dur { align-self: flex-start; font-size: 13px; font-weight: 600; color: var(--ink); padding: 4px 0; }
 .done-text { font-size: 15px; line-height: 1.45; }
 .rule { display: flex; align-items: flex-start; gap: 12px; }
 .rule-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--chip); display: flex; align-items: center; justify-content: center; flex: none; }
@@ -3578,7 +3589,8 @@ class HausmanagerCard extends HTMLElement {
             <button class="action press" data-act="skip" data-id="${esc(si.id)}">${glyph(GLYPHS.skip, { size: 19 })}Heute überspringen</button>
           </div>
           ${note ? `<div class="note">${note}</div>` : ""}
-        </div>`;
+        </div>
+        ${this._durationGroup(si)}`;
     } else if (si.claim_until) {
       const time = clock(si.done_at);
       const doers = this._persons()
@@ -3604,6 +3616,7 @@ class HausmanagerCard extends HTMLElement {
         (si.from_family ? " Aus „Für alle“ übernommen, „Wieder öffnen“ gibt es zurück an alle." : "");
       body = `
         <div class="done-text">${esc(text)}</div>
+        ${si.done_by ? this._durationGroup(si) : ""}
         <button class="action press" data-act="reopen" data-id="${esc(si.id)}" style="flex:none">${glyph(GLYPHS.undo, { size: 19 })}Wieder öffnen</button>`;
     }
     slot.innerHTML = `
@@ -3618,6 +3631,36 @@ class HausmanagerCard extends HTMLElement {
           ${body}
         </div>
       </div>`;
+  }
+
+  // Zeitaufwand nur für diesen Termin: ±5 min, höchstens die Hälfte der Katalogdauer mehr oder weniger
+  _durationGroup(si) {
+    if (!si.can_adjust || si.base_duration == null) return "";
+    const pending = this._ui.dur && this._ui.dur.id === si.id ? this._ui.dur : null;
+    const minutes = pending ? pending.minutes : si.duration;
+    const low = si.duration_min;
+    const high = si.duration_max;
+    if (low === high) return "";
+    const changed = minutes !== si.base_duration;
+    const sub = pending
+      ? "wird gespeichert …"
+      : this._shows(si.done_by || si.assignee) || !(si.done_by || si.assignee)
+        ? ptsText(si.points)
+        : "";
+    const hint = changed
+      ? `Gilt nur für dieses Mal, sonst ${si.base_duration} min.`
+      : `Wie sonst auch. Geht von ${low} bis ${high} min.`;
+    return `
+        <div class="group" style="gap:8px">
+          <h3>Zeitaufwand anpassen</h3>
+          <div class="stepper">
+            <button class="round press" data-act="dur" data-id="${esc(si.id)}" data-step="-5" aria-label="5 Minuten weniger" ${minutes <= low ? "disabled" : ""}>${glyph(GLYPHS.minus, { size: 20, stroke: 2.2 })}</button>
+            <div class="value${changed ? " changed" : ""}" role="status" aria-live="polite"><span class="mins">${minutes} min</span><span class="sub">${esc(sub)}</span></div>
+            <button class="round press" data-act="dur" data-id="${esc(si.id)}" data-step="5" aria-label="5 Minuten mehr" ${minutes >= high ? "disabled" : ""}>${glyph(GLYPHS.plus, { size: 20, stroke: 2.2 })}</button>
+          </div>
+          <div class="note">${esc(hint)}</div>
+          ${changed ? `<button class="reset-dur" data-act="dur-reset" data-id="${esc(si.id)}">Zurück auf ${si.base_duration} min</button>` : ""}
+        </div>`;
   }
 
   _renderPullSheet(slot) {
@@ -4048,6 +4091,12 @@ class HausmanagerCard extends HTMLElement {
       case "skip":
         this._skip(id);
         break;
+      case "dur":
+        this._stepDuration(id, Number(el.dataset.step) || 0);
+        break;
+      case "dur-reset":
+        this._stepDuration(id, null);
+        break;
       case "reopen":
         this._reopen(id);
         break;
@@ -4343,6 +4392,46 @@ class HausmanagerCard extends HTMLElement {
     }
     const text = lane === FAMILY ? `„${item.name}“ ist wieder für alle` : `„${item.name}“ geht an ${this._nameOf(lane)}`;
     this._toast(text, () => this._service("assign", { occurrence_id: id, ...(from ? { person: from } : {}), manual }));
+  }
+
+  // Jeder Tipp zählt sofort; läuft noch eine Anfrage, geht danach der neueste Wert hinterher
+  _stepDuration(id, step) {
+    const item = this._item(id);
+    if (!item || !item.can_adjust) return;
+    const current = this._ui.dur && this._ui.dur.id === id ? this._ui.dur.minutes : item.duration;
+    const target =
+      step === null ? item.base_duration : Math.min(item.duration_max, Math.max(item.duration_min, current + step));
+    if (target === current) return;
+    this._ui.dur = { id, minutes: target };
+    this._renderSheet();
+    if (!this._durBusy) this._sendDuration();
+  }
+
+  async _sendDuration() {
+    const dur = this._ui.dur;
+    if (!dur) return;
+    this._durBusy = true;
+    let res;
+    try {
+      res = await this._hass.callWS({ type: "hausmanager/set_duration", occurrence_id: dur.id, minutes: dur.minutes });
+    } catch (err) {
+      this._durBusy = false;
+      this._ui.dur = null;
+      this._renderSheet();
+      this._toast(this._errorText(err));
+      return;
+    }
+    this._durBusy = false;
+    if (this._ui.dur && this._ui.dur !== dur && this._ui.dur.id === dur.id && this._ui.dur.minutes !== dur.minutes) {
+      this._sendDuration();
+      return;
+    }
+    this._ui.dur = null;
+    this._renderSheet();
+    if (res && res.reached && res.person) {
+      const p = this._person(res.person);
+      if (p) this._toast(`${p.name} hat das Wochenziel erreicht`);
+    }
   }
 
   async _postpone(id) {

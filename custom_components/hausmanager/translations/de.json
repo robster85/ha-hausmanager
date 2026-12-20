@@ -334,6 +334,20 @@
         }
       }
     },
+    "set_duration": {
+      "name": "Zeitaufwand für einen Termin",
+      "description": "Setzt, wie lange dieser eine Termin dauert, höchstens die Hälfte der Aufgabendauer mehr oder weniger. Die Punkte gehen mit; Erledigtes lässt sich in der laufenden Woche noch ändern. Beim nächsten Mal gilt wieder der Katalogwert.",
+      "fields": {
+        "occurrence_id": {
+          "name": "Termin",
+          "description": "ID des fälligen Termins (die uid des To-do-Eintrags)."
+        },
+        "minutes": {
+          "name": "Minuten",
+          "description": "Zeitaufwand für diesen Termin. Leer oder 0 heißt: zurück auf den Katalogwert."
+        }
+      }
+    },
     "skip": {
       "name": "Überspringen",
       "description": "Lässt einen Termin ohne Punkte ausfallen. Für den Rhythmus zählt er wie erledigt.",

@@ -1,7 +1,7 @@
 """Websocket-Befehle für die Dashboard-Karte.
 
 Die Karte abonniert die Anzeigedaten und bekommt nach jeder Änderung den neuen
-Stand. Abhaken läuft ebenfalls hierüber, damit die Karte die Effekte (Stern,
+Stand. Abhaken und der Zeitaufwand eines Termins laufen ebenfalls hierüber, damit die Karte die Effekte (Stern,
 Bonusstern, Edelstein, Level) direkt als Antwort bekommt. Die Vorlieben holt
 die Karte nur, wenn die Bewertungsrunde offen ist, die Profile nur, solange
 ein Profil offen ist. Im Profil lassen sich Anzeigename und Farbe ändern.
@@ -31,6 +31,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_board_subscribe)
     websocket_api.async_register_command(hass, ws_complete)
     websocket_api.async_register_command(hass, ws_claim)
+    websocket_api.async_register_command(hass, ws_set_duration)
     websocket_api.async_register_command(hass, ws_preferences)
     websocket_api.async_register_command(hass, ws_profiles_subscribe)
     websocket_api.async_register_command(hass, ws_profile_update)
@@ -112,6 +113,30 @@ async def ws_claim(hass: HomeAssistant, connection: websocket_api.ActiveConnecti
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], effects)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hausmanager/set_duration",
+        vol.Required("occurrence_id"): str,
+        vol.Optional("minutes"): vol.Any(None, vol.All(vol.Coerce(int), vol.Range(min=0, max=24 * 60))),
+    }
+)
+@websocket_api.async_response
+async def ws_set_duration(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Zeitaufwand nur für diesen Termin, für alle Benutzer (auch Kinder). Gibt die neuen Punkte zurück."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        result = await manager.async_set_duration(
+            msg["occurrence_id"], msg.get("minutes") or None, connection.user.id if connection.user else None
+        )
+    except HausmanagerError as err:
+        connection.send_error(msg["id"], "invalid", str(err))
+        return
+    connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hausmanager/preferences"})

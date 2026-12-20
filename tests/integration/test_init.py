@@ -279,6 +279,7 @@ async def test_actions_file_is_valid(hass: HomeAssistant) -> None:
         "undo",
         "postpone",
         "skip",
+        "set_duration",
         "assign",
         "trigger",
         "pull",

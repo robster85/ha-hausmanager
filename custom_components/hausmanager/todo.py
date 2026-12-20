@@ -55,7 +55,10 @@ class HausmanagerTodoList(HausmanagerEntity, TodoListEntity):
                     summary=task.name,
                     status=TodoItemStatus.COMPLETED if occ.status == DONE else TodoItemStatus.NEEDS_ACTION,
                     due=date.fromisoformat(occ.due),
-                    description=f"{task.category} · {task.duration} min · {task.points} P",
+                    description=(
+                        f"{task.category} · {self.manager.minutes_of(occ)} min"
+                        f" · {self.manager.occurrence_points(task, occ)} P"
+                    ),
                 )
             )
         return items

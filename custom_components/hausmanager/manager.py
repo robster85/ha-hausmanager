@@ -70,6 +70,7 @@ from .models import (
     check_person,
     check_task,
     count_done,
+    duration_bounds,
     gem_name,
     gems_for,
     is_away,
@@ -563,8 +564,7 @@ class HausmanagerManager:
             "name": task.name,
             "category": task.category,
             "icon": task.icon,
-            "duration": task.duration,
-            "points": self.task_points(task),
+            **self._duration_item(task, occ),
             "time_of_day": task.time_of_day,
             "due": occ.due,
             # Vorgezogenes ist erst ab seinem eigentlichen Tag überfällig, mit „Zeit dafür“ erst danach
@@ -585,6 +585,18 @@ class HausmanagerManager:
             "resolved": occ.resolved_at is not None,
             # Hat sich von selbst erledigt: bis dahin kann man noch sagen, wer es war
             "claim_until": self._claim_until(occ).isoformat(timespec="seconds") if self.claimable(occ) else None,
+        }
+
+    def _duration_item(self, task: Task, occ: Occurrence) -> dict[str, Any]:
+        """Zeitaufwand und Punkte eines Termins, dazu was sich daran korrigieren lässt."""
+        low, high = duration_bounds(task.duration)
+        return {
+            "duration": self.minutes_of(occ),
+            "points": self.occurrence_points(task, occ),
+            "base_duration": task.duration,
+            "duration_min": low,
+            "duration_max": high,
+            "can_adjust": self.can_adjust(occ),
         }
 
     def _waiting_item(self, occ: Occurrence) -> dict[str, Any]:
@@ -1613,7 +1625,7 @@ class HausmanagerManager:
         occ.status = DONE
         occ.done_by = person_id
         occ.done_at = done_at or self.now_iso()
-        occ.points = self.task_points(task) if person_id else 0
+        occ.points = self.occurrence_points(task, occ) if person_id else 0
         occ.prev_last_done = task.last_done
         task.last_done = self.today().isoformat()
         if occ.assignee is None and person_id:
@@ -1740,6 +1752,70 @@ class HausmanagerManager:
         occ.status = OPEN
         occ.done_at = None
         await self._commit()
+
+    # ------------------------------------------------ Zeitaufwand eines Termins
+
+    def minutes_of(self, occ: Occurrence) -> int:
+        """Zeitaufwand eines Termins: korrigiert oder aus dem Katalog."""
+        if occ.duration is not None:
+            return occ.duration
+        task = self.tasks.get(occ.task_id)
+        return task.duration if task else 0
+
+    def occurrence_points(self, task: Task, occ: Occurrence) -> int:
+        """Punkte für einen Termin, nach seinem Zeitaufwand."""
+        return weighted_points(task, occ.duration)
+
+    def can_adjust(self, occ: Occurrence) -> bool:
+        """Offen, oder in dieser Woche erledigt: abgeschlossene Wochen bleiben, wie sie sind."""
+        if occ.status == OPEN:
+            return True
+        return occ.status == DONE and (occ.done_at or "")[:10] >= monday_of(self.today()).isoformat()
+
+    async def async_set_duration(self, occ_id: str, minutes: int | None, user_id: str | None = None) -> dict[str, Any]:
+        """Zeitaufwand nur für diesen Termin setzen (None: zurück auf den Katalogwert).
+
+        Höchstens die Hälfte der Katalogdauer nach unten oder oben. Ist der Termin
+        schon erledigt, ändern sich seine Punkte mit; das geht nur in der laufenden Woche.
+        """
+        occ = self.get_occurrence(occ_id)
+        task = self.get_task(occ.task_id)
+        if not self.can_adjust(occ):
+            raise HausmanagerError(
+                "Den Zeitaufwand gibt es nur für offene oder in dieser Woche erledigte Termine zu ändern"
+            )
+        low, high = duration_bounds(task.duration)
+        if minutes is not None and not low <= minutes <= high:
+            raise HausmanagerError(f"„{task.name}“ geht für einen Termin nur mit {low} bis {high} Minuten")
+        if minutes == task.duration:
+            minutes = None
+        result: dict[str, Any] = {"occurrence_id": occ.id, "task_id": task.id}
+        if minutes == occ.duration:
+            return {**result, "duration": self.minutes_of(occ), "points": occ.points, "delta": 0}
+        person_id = occ.done_by if occ.status == DONE else None
+        before = self.score(person_id) if person_id else None
+        occ.duration = minutes
+        occ.duration_at = self.now_iso()
+        occ.duration_user = user_id
+        delta = 0
+        if person_id and person_id in self.persons:
+            points = self.occurrence_points(task, occ)
+            delta = points - occ.points
+            occ.points = points
+            person = self.persons[person_id]
+            person.points = max(0, person.points + delta)
+        result.update(duration=self.minutes_of(occ), points=self.occurrence_points(task, occ), delta=delta)
+        if before is not None and person_id in self.persons:
+            after = self.score(person_id)
+            result.update(
+                person=person_id,
+                week_points=after.points,
+                goal=after.goal,
+                reached=after.reached and not before.reached,
+                gained=after.stars - before.stars,
+            )
+        await self._commit()
+        return result
 
     async def async_postpone(self, occ_id: str, days: int) -> None:
         occ = self.get_occurrence(occ_id)
@@ -2153,12 +2229,13 @@ class HausmanagerManager:
             loads = self._week_loads(day)
             assigned = 0
             # Lange Aufgaben zuerst, damit sich die Last gleichmäßig verteilt
-            for occ in sorted(self._pending(day), key=lambda o: (-self.tasks[o.task_id].duration, o.due, o.task_id)):
+            for occ in sorted(self._pending(day), key=lambda o: (-self.minutes_of(o), o.due, o.task_id)):
                 task = self.tasks[occ.task_id]
-                person = self._choose(task, loads, shares, busy, window_for(day, task.time_of_day, tz))
+                minutes = self.minutes_of(occ)
+                person = self._choose(task, loads, shares, busy, window_for(day, task.time_of_day, tz), minutes)
                 if person:
                     occ.assignee = person
-                    loads[person] += task.duration
+                    loads[person] += minutes
                     assigned += 1
             if assigned:
                 await self._commit()
@@ -2178,6 +2255,7 @@ class HausmanagerManager:
         shares: dict[str, float],
         busy: dict[str, list[tuple[datetime, datetime]]],
         window: tuple[datetime, datetime] | None,
+        minutes: int | None = None,
     ) -> str | None:
         day = window[0].date() if window is not None else self.today()
         candidates = [
@@ -2186,7 +2264,7 @@ class HausmanagerManager:
         if window is not None:
             candidates = [p for p in candidates if not is_busy(busy.get(p, []), *window, self.persons[p].buffer)]
         factors = {p: self._preference_factor(p, task) for p in candidates}
-        return pick_assignee(candidates, loads, shares, task.duration, factors)
+        return pick_assignee(candidates, loads, shares, task.duration if minutes is None else minutes, factors)
 
     def _week_loads(self, day: date) -> dict[str, float]:
         """Minuten pro Person in der Woche von `day`: offen Zugeteiltes plus Erledigtes.
@@ -2201,9 +2279,9 @@ class HausmanagerManager:
             if task is None or self._owner(task) is not None:
                 continue
             if occ.status == OPEN and occ.assignee in loads and occ.due <= last:
-                loads[occ.assignee] += task.duration
+                loads[occ.assignee] += self.minutes_of(occ)
             elif occ.status == DONE and occ.done_by in loads and first <= (occ.done_at or "")[:10] <= last:
-                loads[occ.done_by] += task.duration
+                loads[occ.done_by] += self.minutes_of(occ)
         return loads
 
     async def _async_assign_context(

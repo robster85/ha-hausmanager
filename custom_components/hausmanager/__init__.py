@@ -32,6 +32,7 @@ from .const import (
     ATTR_DAY,
     ATTR_DAYS,
     ATTR_MANUAL,
+    ATTR_MINUTES,
     ATTR_OCCURRENCE_ID,
     ATTR_PERSON,
     ATTR_PERSON_ID,
@@ -60,6 +61,7 @@ from .const import (
     SERVICE_REMOVE_TASK,
     SERVICE_RESOLVE,
     SERVICE_RESUME,
+    SERVICE_SET_DURATION,
     SERVICE_SET_PERSON,
     SERVICE_SET_PREFERENCE,
     SERVICE_SET_TASK,
@@ -185,6 +187,13 @@ def _register_services(hass: HomeAssistant) -> None:
     async def postpone(call: ServiceCall) -> None:
         await _run(_manager(hass).async_postpone(call.data[ATTR_OCCURRENCE_ID], call.data[ATTR_DAYS]))
 
+    async def set_duration(call: ServiceCall) -> ServiceResponse:
+        return await _run(
+            _manager(hass).async_set_duration(
+                call.data[ATTR_OCCURRENCE_ID], call.data.get(ATTR_MINUTES) or None, call.context.user_id
+            )
+        )
+
     async def skip(call: ServiceCall) -> None:
         await _run(_manager(hass).async_skip(call.data[ATTR_OCCURRENCE_ID]))
 
@@ -289,6 +298,12 @@ def _register_services(hass: HomeAssistant) -> None:
         SERVICE_POSTPONE, postpone, {**occ, vol.Required(ATTR_DAYS): vol.All(vol.Coerce(int), vol.Range(min=1, max=60))}
     )
     register(SERVICE_SKIP, skip, occ)
+    register(
+        SERVICE_SET_DURATION,
+        set_duration,
+        {**occ, vol.Optional(ATTR_MINUTES): vol.All(vol.Coerce(int), vol.Range(min=0, max=24 * 60))},
+        optional,
+    )
     register(SERVICE_ASSIGN, assign, {**occ, **person, vol.Optional(ATTR_MANUAL, default=True): cv.boolean})
     register(SERVICE_TRIGGER, trigger, {vol.Required(ATTR_TASK_ID): cv.string, **person}, optional)
     register(

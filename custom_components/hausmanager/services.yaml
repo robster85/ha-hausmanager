@@ -27,6 +27,19 @@ postpone:
           min: 1
           max: 60
           mode: box
+set_duration:
+  fields:
+    occurrence_id:
+      required: true
+      selector:
+        text:
+    minutes:
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
 skip:
   fields:
     occurrence_id:

@@ -324,20 +324,20 @@ async def test_card_is_served(hass: HomeAssistant, hass_client_no_auth: Any, fre
     await _setup(hass, freezer)
 
     assert hass.data[DATA_EXTRA_MODULE_URL] == {
-        "/hausmanager_static/hausmanager-card.js?v=0.14.0",
-        "/hausmanager_static/hausmanager-einkauf-card.js?v=0.14.0",
+        "/hausmanager_static/hausmanager-card.js?v=0.15.0",
+        "/hausmanager_static/hausmanager-einkauf-card.js?v=0.15.0",
     }
     client = await hass_client_no_auth()  # ohne Anmeldung, wie jede Datei des Frontends
     response = await client.get("/hausmanager_static/hausmanager-card.js")
     assert response.status == 200
     text = await response.text()
     assert 'customElements.define("hausmanager-card"' in text
-    assert 'const CARD_VERSION = "0.14.0"' in text
+    assert 'const CARD_VERSION = "0.15.0"' in text
     response = await client.get("/hausmanager_static/hausmanager-einkauf-card.js")
     assert response.status == 200
     text = await response.text()
     assert 'customElements.define("hausmanager-einkauf-card"' in text
-    assert 'const EINKAUF_VERSION = "0.14.0"' in text
+    assert 'const EINKAUF_VERSION = "0.15.0"' in text
 
 
 async def test_card_needs_no_frontend(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

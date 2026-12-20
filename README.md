@@ -6,7 +6,7 @@ Haushaltsplaner für Home Assistant: wiederkehrende Aufgaben, eine To-do-Liste p
 
 Der Code enthält nur die Mechanik. Personen und Aufgaben legst du in Home Assistant an, über den Dialog „Konfigurieren“, die Pflege-Ansicht der Karte oder über Aktionen. Alle Beispiele hier sind erfunden.
 
-> Status: frühe Version 0.14.0. Eine Wochenplanung ist geplant.
+> Status: frühe Version 0.15.0. Eine Wochenplanung ist geplant.
 
 ## Installation
 
@@ -72,6 +72,7 @@ Am besten in einer Ansicht vom Typ *Panel*, dann nutzt die Karte die ganze Breit
 - **Familienstern:** Ring in „Für alle“, wie viel der Wochenarbeit alle zusammen geschafft haben. Wer als Nächstes ein gemeinsames Erlebnis aussucht, steht darunter; nach einer geschafften Woche auch die Erlebnisse zur Wahl.
 - **Punkte ausblenden:** Wer im Profil „Punkte anzeigen“ ausschaltet, sieht in der eigenen Spalte keinen Ring, keine Sterne und keine Punkte mehr, und nach dem Abhaken nur das Danke. Gezählt wird weiter.
 - **Aufgabe antippen:** wer hat es erledigt, abgeben an eine andere Person oder an alle, auf morgen verschieben, heute überspringen, Zeitaufwand anpassen. Bei Erledigtem: wieder öffnen.
+- **Verlauf:** Knopf „Verlauf“ oben (und „Verlauf ansehen“ im Profil): wer wann was erledigt oder übersprungen hat, für diese Woche, letzte Woche oder 4 Wochen (Wochen ab Montag), nach Person gefiltert, mit Minuten je Person. Marken zeigen angepasste Zeit, Übernahmen, „aus Für alle“ und Verspätung; Antippen zeigt Details. Erledigtes bleibt eine Saison (26 Wochen) im Verlauf, auch nachdem der Termin selbst nach 35 Tagen gelöscht ist.
 - **Zeitaufwand anpassen:** mit − und + in 5-Minuten-Schritten, nur für diesen einen Termin und höchstens die Hälfte der Katalogdauer weniger oder mehr. Die Punkte und die Wochenminuten der automatischen Zuteilung gehen mit. Erledigtes lässt sich in der laufenden Woche noch korrigieren; beim nächsten Termin gilt wieder der Katalogwert. Jeder darf das, auch ohne Adminrechte.
 - **Gedrückt halten und ziehen:** Aufgabe an eine andere Spalte abgeben. Mit der Maus reicht Ziehen.
 - **Heute · Morgen · Übermorgen:** Morgen und Übermorgen zeigen als Vorschau, was dann ansteht. Antippen und eine Person wählen holt die Aufgabe auf heute: Sie zählt mit den Punkten für heute und kommt an ihrem Tag nicht noch einmal. Fest Zugeteiltes zeigt den Namen, tägliche Aufgaben stehen nur als Hinweis darunter. „Zurück auf morgen“ gibt eine vorgezogene Aufgabe wieder ab.

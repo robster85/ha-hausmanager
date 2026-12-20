@@ -70,6 +70,8 @@ SEASON_WEEKS = 26
 STARS_PER_GEM = 6
 # Fürs Profil: so viele abgeschlossene Wochen bleiben je Person im Verlauf, so viele Aufgaben zeigt die Rangliste
 HISTORY_WEEKS = 52
+# Erledigtes und Übersprungenes bleibt so lange im Verlauf (eine Saison)
+ARCHIVE_DAYS = 26 * 7
 TOP_TASKS = 5
 # Aufgaben „bei Bedarf“ gehen mit ihrem Durchschnitt so vieler Tage in die Wochenarbeit ein.
 # Solange weniger als PLAN_MIN_DAYS beobachtet sind, wird durch PLAN_MIN_DAYS geteilt: lieber zu niedrig als zu hoch

@@ -42,6 +42,7 @@ from .const import (
 )
 from .models import (
     AGE_SHARES,
+    ARCHIVE_DAYS,
     DAILY,
     DONE,
     HISTORY_WEEKS,
@@ -241,6 +242,8 @@ class HausmanagerManager:
         self.persons = {p["id"]: Person.from_dict(p) for p in data.get("persons", [])}
         self.tasks = {t["id"]: Task.from_dict(t) for t in data.get("tasks", [])}
         self.occurrences = {o["id"]: Occurrence.from_dict(o) for o in data.get("occurrences", [])}
+        # Verlauf: Erledigtes, das nicht mehr als Termin gespeichert ist, in knapper Form
+        self.archive: list[dict[str, Any]] = [dict(r) for r in data.get("archive") or [] if isinstance(r, dict)]
         self._fill_last_generated()
         score = data.get("score") or {}
         today = self.today()
@@ -315,6 +318,7 @@ class HausmanagerManager:
             },
             "household": {**self.household, "days": self.away_days},
             "generated": self.generated_day,
+            "archive": self.archive,
         }
 
     @callback
@@ -1170,8 +1174,77 @@ class HausmanagerManager:
         """Erledigte Termine nach einiger Zeit aus dem Speicher entfernen."""
         cutoff = (day - timedelta(days=KEEP_DONE_DAYS)).isoformat()
         stale = [o.id for o in self.occurrences.values() if o.status != OPEN and (o.done_at or o.due)[:10] < cutoff]
+        known = {r.get("id") for r in self.archive}
         for occ_id in stale:
-            del self.occurrences[occ_id]
+            occ = self.occurrences.pop(occ_id)
+            # Für den Verlauf bleibt ein knapper Eintrag
+            if occ.status in (DONE, SKIPPED) and occ.done_at and occ.id not in known:
+                self.archive.append(self._record(occ))
+        keep = (day - timedelta(days=ARCHIVE_DAYS)).isoformat()
+        self.archive = [r for r in self.archive if (r.get("done_at") or "")[:10] >= keep]
+
+    # ------------------------------------------------------------------ Verlauf
+
+    def _record(self, occ: Occurrence) -> dict[str, Any]:
+        """Ein Eintrag im Verlauf: was, wer, wann, wie lange. Namen so, wie sie damals hießen."""
+        task = self.tasks.get(occ.task_id)
+        base = task.duration if task else occ.duration or 0
+        late = 0
+        if occ.status == DONE and occ.on_time is False and occ.done_at:
+            until = date.fromisoformat(occ.due) + timedelta(days=task.deadline_days if task else 0)
+            late = max(0, (date.fromisoformat(occ.done_at[:10]) - until).days)
+        person = self.persons.get(occ.done_by) if occ.done_by else None
+        return {
+            "id": occ.id,
+            "task_id": occ.task_id,
+            "name": task.name if task else occ.task_id,
+            "icon": task.icon if task else None,
+            "category": task.category if task else None,
+            "status": occ.status,
+            "due": occ.due,
+            "done_at": occ.done_at,
+            "done_by": occ.done_by,
+            "done_by_name": person.name if person else None,
+            "minutes": occ.duration if occ.duration is not None else base,
+            "base": base,
+            "points": occ.points,
+            "on_time": occ.on_time,
+            "late": late,
+            "from_family": occ.from_family,
+            # Für jemand anderen übernommen (nicht von der Familienliste)
+            "helped_for": occ.assignee if occ.done_by and occ.assignee not in (None, occ.done_by) else None,
+            "resolved": occ.resolved_at is not None,
+            "duration_at": occ.duration_at if occ.duration is not None else None,
+            "duration_user": occ.duration_user if occ.duration is not None else None,
+        }
+
+    def _user_persons(self) -> dict[str, str]:
+        """Benutzer in Home Assistant → Person im Hausmanager, über die verknüpfte person-Entität."""
+        result = {}
+        for person in self.persons.values():
+            state = self.hass.states.get(person.person_entity) if person.person_entity else None
+            if state and (user_id := state.attributes.get("user_id")):
+                result[user_id] = person.id
+        return result
+
+    def history(self, first: date, last: date) -> list[dict[str, Any]]:
+        """Erledigtes und Übersprungenes von `first` bis `last` (einschließlich), das Neueste zuerst.
+
+        Für alle Benutzer: wer, was, wann, wie lange. Statt der Benutzer-ID steht dort,
+        welche Person den Zeitaufwand angepasst hat (falls bekannt).
+        """
+        lo, hi = first.isoformat(), last.isoformat()
+        records = {r["id"]: r for r in self.archive if lo <= (r.get("done_at") or "")[:10] <= hi}
+        for occ in self.occurrences.values():
+            if occ.status in (DONE, SKIPPED) and occ.done_at and lo <= occ.done_at[:10] <= hi:
+                records[occ.id] = self._record(occ)
+        users = self._user_persons()
+        entries = []
+        for record in records.values():
+            entry = {k: v for k, v in record.items() if k != "duration_user"}
+            entry["duration_by"] = users.get(record.get("duration_user") or "")
+            entries.append(entry)
+        return sorted(entries, key=lambda e: e.get("done_at") or "", reverse=True)
 
     async def async_trigger(self, task_id: str, person_id: str | None = None) -> Occurrence:
         """Eine Aufgabe (typisch „bei Bedarf“) für heute auslösen. Nie doppelt offen.

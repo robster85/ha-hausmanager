@@ -16,7 +16,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.14.0";
+const CARD_VERSION = "0.15.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -437,6 +437,39 @@ select.pf-input { padding-right: 34px; background-image: linear-gradient(45deg, 
 .pr .pf-head .pr-tabs { flex: 0 1 auto; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .pr .seg-btn { min-height: 40px; padding: 0 14px; font-size: 14px; white-space: nowrap; }
 .pr input { -webkit-user-select: text; user-select: text; }
+.vl .vl-filters { flex: 1 0 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.vl .vl-filters .seg { flex: 0 1 auto; }
+.vl-wrap { max-width: 760px; margin: 0 auto; padding: 16px 18px 32px; display: flex; flex-direction: column; gap: 14px; }
+.vl-sum { gap: 10px; }
+.vl-sumhead { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
+.vl-sumhead span { font-size: 13px; color: var(--muted); }
+.vl-bar { display: grid; grid-template-columns: minmax(48px, 90px) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13.5px; }
+.vl-bn { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vl-bv { color: var(--muted); font-variant-numeric: tabular-nums; }
+.vl-day h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 6px 2px 6px; font-size: 15px; font-weight: 700; }
+.vl-day h3 small { font-size: 13px; font-weight: 500; color: var(--muted); }
+.vl-day ul { list-style: none; margin: 0; padding: 0; border-radius: 16px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border); overflow: hidden; }
+.vl-item + .vl-item { border-top: 1px solid var(--border); }
+.vl-row { width: 100%; display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; text-align: left; }
+.vl-av { width: 40px; height: 40px; font-size: 15px; flex: none; }
+.vl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.vl-top { display: flex; gap: 8px; align-items: baseline; }
+.vl-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; }
+.vl-skip { text-decoration: line-through; color: var(--muted); }
+.vl-time { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vl-meta { font-size: 13px; color: var(--muted); }
+.vl-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.vl-tag { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--chip); color: var(--text); }
+.vl-tag.vl-time { background: #fff3bf; color: #5c4300; }
+.vl-tag.vl-help { background: #e7f5ff; color: #0b4a7a; }
+.vl-tag.vl-fam { background: #f3f0ff; color: #4b2c9a; }
+.vl-tag.vl-late { background: #ffe3e3; color: #8a1c1c; }
+.vl-tag.vl-muted { color: var(--muted); }
+.vl-facts { margin: 0 14px 14px 66px; padding: 4px 12px; border-radius: 12px; background: var(--chip); }
+.vl-facts div { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; padding: 8px 0; font-size: 13.5px; }
+.vl-facts div + div { border-top: 1px solid var(--border); }
+.vl-facts span { color: var(--muted); }
+@media (max-width: 480px) { .vl-facts { margin-left: 14px; } }
 .pr-body { flex: 1; min-height: 0; overflow-y: auto; border-top: 1px solid var(--border); }
 .pr-wrap { max-width: 1120px; margin: 0 auto; padding: 16px 18px 32px; display: flex; flex-direction: column; gap: 16px; container: prw / inline-size; }
 .pr-card { min-width: 0; padding: 18px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--border);
@@ -2648,7 +2681,8 @@ class ProfilView {
             ${p.done_total ? `<div class="note">Insgesamt erledigt: ${p.done_total}.</div>` : ""}
           </section>
           ${show ? `<section class="pr-card pr-span2">${this._chart(p)}</section>` : ""}
-          <section class="pr-card"><h3 class="pr-h">Am häufigsten erledigt</h3>${top}<div class="note">Zählt seit Beginn der Saison.</div></section>
+          <section class="pr-card"><h3 class="pr-h">Am häufigsten erledigt</h3>${top}<div class="note">Zählt seit Beginn der Saison.</div>
+            <button class="pill press" data-pr="verlauf" style="align-self:flex-start">Verlauf ansehen</button></section>
         </div>
         <section class="pr-card" data-pr-manage>
           <h3 class="pr-h">Profil verwalten</h3>
@@ -2804,6 +2838,12 @@ class ProfilView {
         this.card._openPrefs(id);
         break;
       }
+      case "verlauf": {
+        const id = st.who;
+        this.hide();
+        this.card._openVerlauf(id);
+        break;
+      }
       default:
         break;
     }
@@ -2849,6 +2889,266 @@ class ProfilView {
 }
 
 // ------------------------------------------------------------------ Karte
+
+// ------------------------------------------------------------------ Verlauf
+
+const VL_PERIODS = ["Diese Woche", "Letzte Woche", "4 Wochen"];
+const VL_DAYS = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"];
+// Tage als JJJJ-MM-TT rechnen, ohne Zeitzone (die Woche beginnt am Montag)
+const isoShift = (iso, days) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const isoWeekday = (iso) => new Date(`${iso}T12:00:00Z`).getUTCDay();
+const isoMonday = (iso) => isoShift(iso, -((isoWeekday(iso) + 6) % 7));
+
+class VerlaufView {
+  constructor(card, slot) {
+    this.card = card;
+    this.slot = slot;
+    this.st = null;
+    slot.addEventListener("click", (e) => this._onClick(e));
+    slot.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !this.st) return;
+      e.stopPropagation();
+      this.hide();
+    });
+  }
+
+  get isOpen() {
+    return !!this.st;
+  }
+
+  show(personId = null) {
+    if (!this.card._hass) return;
+    this.st = { period: 0, who: personId || "all", open: null, entries: null, error: "", shown: false, seq: 0 };
+    this._render();
+    this._load();
+  }
+
+  hide() {
+    clearTimeout(this._timer);
+    this.st = null;
+    this.slot.innerHTML = "";
+  }
+
+  // Nach jeder Änderung auf der Karte neu laden, kurz gebündelt
+  refresh() {
+    if (!this.st) return;
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this._load(), 400);
+  }
+
+  _range() {
+    const today = (this.card._board && this.card._board.today) || new Date().toISOString().slice(0, 10);
+    const monday = isoMonday(today);
+    if (this.st.period === 1) return [isoShift(monday, -7), isoShift(monday, -1)];
+    if (this.st.period === 2) return [isoShift(monday, -21), today];
+    return [monday, today];
+  }
+
+  async _load() {
+    const st = this.st;
+    if (!st) return;
+    const seq = ++st.seq;
+    const [start, end] = this._range();
+    try {
+      const res = await this.card._hass.callWS({ type: "hausmanager/history", start, end });
+      if (this.st !== st || st.seq !== seq) return;
+      st.entries = res.entries || [];
+      st.today = res.today;
+      st.error = "";
+    } catch (err) {
+      if (this.st !== st || st.seq !== seq) return;
+      st.error = this.card._errorText(err);
+    }
+    this._render();
+  }
+
+  _name(e) {
+    return (e.done_by && this.card._person(e.done_by) && this.card._nameOf(e.done_by)) || e.done_by_name || "Ehemalig";
+  }
+
+  _dayLabel(iso) {
+    const today = this.st.today || (this.card._board && this.card._board.today);
+    const short = `${VL_DAYS[isoWeekday(iso)]} ${iso.slice(8, 10)}.${iso.slice(5, 7)}.`;
+    if (iso === today) return `Heute · ${short}`;
+    if (today && iso === isoShift(today, -1)) return `Gestern · ${short}`;
+    return short;
+  }
+
+  _tags(e) {
+    const tags = [];
+    if (e.status === "skipped") tags.push(["übersprungen", "muted"]);
+    if (e.status === "done" && e.minutes !== e.base) tags.push([`Zeit angepasst: ${e.base} → ${e.minutes} min`, "time"]);
+    if (e.helped_for) tags.push([`für ${this.card._nameOf(e.helped_for)} übernommen`, "help"]);
+    if (e.from_family) tags.push(["aus „Für alle“", "fam"]);
+    if (e.resolved) tags.push(["hat sich von selbst erledigt", "muted"]);
+    if (e.late > 0) tags.push([e.late === 1 ? "1 Tag später als geplant" : `${e.late} Tage später als geplant`, "late"]);
+    return tags.map(([text, kind]) => `<span class="vl-tag vl-${kind}">${esc(text)}</span>`).join("");
+  }
+
+  _row(e) {
+    const done = e.status === "done";
+    const who = done && e.done_by ? e.done_by : null;
+    const c = this.card._colors(who || FAMILY);
+    const face = who ? esc(this._name(e).charAt(0)) : glyph(done ? GLYPHS.check : GLYPHS.skip, { size: 18 });
+    const pts = done && who && this.card._shows(who) ? ` · ${ptsText(e.points)}` : "";
+    const meta = done
+      ? `${who ? this._name(e) : "Ohne Namen"} · ${e.minutes} min${pts}`
+      : "Ausgelassen, ohne Punkte";
+    const open = this.st.open === e.id;
+    const tags = this._tags(e);
+    let details = "";
+    if (open) {
+      const facts = [];
+      if (done) {
+        facts.push(["Erledigt von", who ? this._name(e) + (e.helped_for ? ` (für ${this.card._nameOf(e.helped_for)})` : "") : "ohne Namen"]);
+        facts.push(["Zeitaufwand", e.minutes === e.base ? `${e.minutes} min, wie im Katalog` : `${e.minutes} min statt ${e.base} min`]);
+        if (e.minutes !== e.base && e.duration_at) {
+          const by = e.duration_by ? `von ${this.card._nameOf(e.duration_by)} ` : "";
+          const day = this._dayLabel(e.duration_at.slice(0, 10));
+          const when = day.startsWith("Heute") ? "heute" : day.startsWith("Gestern") ? "gestern" : `am ${day}`;
+          facts.push(["Angepasst", `${by}${when} um ${clock(e.duration_at)} Uhr`]);
+        }
+        if (who && this.card._shows(who)) facts.push(["Punkte", e.points ? String(e.points) : "ohne Punkte"]);
+        if (e.on_time !== null && e.on_time !== undefined) facts.push(["Pünktlich", e.on_time ? "ja" : `nein, ${plural(e.late, "Tag", "Tage")} später`]);
+      } else {
+        facts.push(["Status", "übersprungen"]);
+      }
+      facts.push(["Fällig war", this._dayLabel(e.due).replace(/^(Heute|Gestern) · /, "")]);
+      details = `<div class="vl-facts">${facts.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`;
+    }
+    return `
+      <li class="vl-item${open ? " open" : ""}">
+        <button class="vl-row" data-vl="row" data-v="${esc(e.id)}" aria-expanded="${open}" style="${laneStyle(c)}">
+          <span class="avatar vl-av" aria-hidden="true">${face}</span>
+          <span class="vl-main">
+            <span class="vl-top"><span class="vl-name${done ? "" : " vl-skip"}">${esc(e.name)}</span><span class="vl-time">${esc(clock(e.done_at))}</span></span>
+            <span class="vl-meta">${esc(meta)}</span>
+            ${tags ? `<span class="vl-tags">${tags}</span>` : ""}
+          </span>
+        </button>
+        ${details}
+      </li>`;
+  }
+
+  _content() {
+    const st = this.st;
+    if (st.error) return `<div class="notice">${esc(st.error)}</div>`;
+    if (!st.entries) return `<div class="notice">Lade …</div>`;
+    const persons = this.card._persons();
+    const done = st.entries.filter((e) => e.status === "done");
+    const list = st.entries.filter((e) => st.who === "all" || e.done_by === st.who);
+    // Minuten und Anzahl je Person im Zeitraum
+    const per = persons.map((p) => {
+      const mine = done.filter((e) => e.done_by === p.id);
+      return { p, n: mine.length, m: mine.reduce((a, e) => a + (e.minutes || 0), 0), on: mine.filter((e) => e.on_time).length };
+    });
+    const max = Math.max(1, ...per.map((x) => x.m));
+    const shown = per.filter((x) => st.who === "all" || x.p.id === st.who);
+    const bars = shown
+      .map((x) => {
+        const c = this.card._colors(x.p.id);
+        return `<div class="vl-bar"><span class="vl-bn">${esc(x.p.name)}</span><span class="bar"><div style="width:${pct(x.m, max)};background:${c.ink}"></div></span><span class="vl-bv">${x.n} · ${x.m} min</span></div>`;
+      })
+      .join("");
+    const one = st.who === "all" ? null : per.find((x) => x.p.id === st.who);
+    const sumTitle = one ? `${one.p.name} im Zeitraum` : "Minuten je Person";
+    const sumNote = one ? (one.n ? `${one.on} von ${one.n} pünktlich` : "") : plural(done.length, "Aufgabe erledigt", "Aufgaben erledigt");
+    const days = [];
+    for (const e of list) {
+      const day = (e.done_at || "").slice(0, 10);
+      let group = days[days.length - 1];
+      if (!group || group.day !== day) days.push((group = { day, rows: [] }));
+      group.rows.push(e);
+    }
+    const groups = days
+      .map((g) => {
+        const m = g.rows.filter((e) => e.status === "done").reduce((a, e) => a + (e.minutes || 0), 0);
+        return `<section class="vl-day"><h3><span>${esc(this._dayLabel(g.day))}</span><small>${m} min</small></h3><ul>${g.rows.map((e) => this._row(e)).join("")}</ul></section>`;
+      })
+      .join("");
+    return `
+      <div class="vl-wrap">
+        <section class="pr-card vl-sum"><div class="vl-sumhead"><b>${esc(sumTitle)}</b><span>${esc(sumNote)}</span></div>${bars}</section>
+        ${groups || `<div class="notice">In diesem Zeitraum ist nichts erledigt.</div>`}
+        <div class="note">Der Verlauf reicht eine Saison zurück (26 Wochen). Tippe auf einen Eintrag für Details.</div>
+      </div>`;
+  }
+
+  _render() {
+    const st = this.st;
+    if (!st) return;
+    const old = this.slot.querySelector(".pr-body");
+    const scroll = old ? old.scrollTop : 0;
+    const root = this.slot.getRootNode();
+    const active = root.activeElement && this.slot.contains(root.activeElement) ? root.activeElement : null;
+    const focusKey = active && active.dataset.vl ? `${active.dataset.vl}:${active.dataset.v || ""}` : null;
+    const periods = VL_PERIODS.map(
+      (label, i) => `<button class="seg-btn${st.period === i ? " on" : ""}" role="tab" aria-selected="${st.period === i}" data-vl="period" data-v="${i}">${label}</button>`
+    ).join("");
+    const people = [{ id: "all", name: "Alle", color: null }, ...this.card._persons()]
+      .map(
+        (p) => `<button class="seg-btn${st.who === p.id ? " on" : ""}" role="tab" aria-selected="${st.who === p.id}" data-vl="who" data-v="${esc(p.id)}">
+          ${p.color ? `<i class="pf-dot" style="background:${esc(p.color)}"></i>` : ""}${esc(p.name)}</button>`
+      )
+      .join("");
+    const still = st.shown ? " still" : "";
+    st.shown = true;
+    this.slot.innerHTML = `
+      <div class="modal pf-modal${still}">
+        <div class="scrim" aria-hidden="true"></div>
+        <div class="pf pr vl" role="dialog" aria-modal="true" aria-label="Verlauf" tabindex="-1">
+          <header class="pf-head">
+            <div class="pf-title"><h2>Verlauf</h2><div class="pf-sum">Wer hat wann was gemacht</div></div>
+            <button class="round" data-vl="close" aria-label="Schließen">${glyph(GLYPHS.close, { size: 20, stroke: 2 })}</button>
+            <div class="vl-filters">
+              <div class="seg pr-tabs" role="tablist" aria-label="Zeitraum">${periods}</div>
+              <div class="seg pr-tabs" role="tablist" aria-label="Person">${people}</div>
+            </div>
+          </header>
+          <div class="pr-body">${this._content()}</div>
+        </div>
+      </div>`;
+    const body = this.slot.querySelector(".pr-body");
+    if (body) body.scrollTop = scroll;
+    const target =
+      (focusKey && [...this.slot.querySelectorAll("[data-vl]")].find((el) => `${el.dataset.vl}:${el.dataset.v || ""}` === focusKey)) ||
+      this.slot.querySelector(".pf");
+    if (target) target.focus({ preventScroll: true });
+  }
+
+  _onClick(e) {
+    const el = e.target.closest("[data-vl]");
+    const st = this.st;
+    if (!el || !st) return;
+    const v = el.dataset.v;
+    switch (el.dataset.vl) {
+      case "close":
+        this.hide();
+        break;
+      case "period":
+        if (st.period === Number(v)) return;
+        Object.assign(st, { period: Number(v), open: null, entries: null });
+        this._render();
+        this._load();
+        break;
+      case "who":
+        if (st.who === v) return;
+        Object.assign(st, { who: v, open: null });
+        this._render();
+        break;
+      case "row":
+        st.open = st.open === v ? null : v;
+        this._render();
+        break;
+      default:
+        break;
+    }
+  }
+}
 
 class HausmanagerCard extends HTMLElement {
   constructor() {
@@ -2940,6 +3240,8 @@ class HausmanagerCard extends HTMLElement {
     this._pflege = null;
     if (this._profil) this._profil.hide();
     this._profil = null;
+    if (this._verlauf) this._verlauf.hide();
+    this._verlauf = null;
     if (this._layerHost) this._layerHost.remove();
     this._layerHost = null;
     this._layer = null;
@@ -3003,6 +3305,7 @@ class HausmanagerCard extends HTMLElement {
     if (this._ui.pull && !this._preview(this._ui.pull.date, this._ui.pull.task)) this._ui.pull = null;
     if (!(board.upcoming || []).length) this._ui.day = 0;
     this._renderAll();
+    if (this._verlauf) this._verlauf.refresh();
     if (this._waiting) this._checkWaiting();
   }
 
@@ -3097,7 +3400,7 @@ class HausmanagerCard extends HTMLElement {
     const host = document.createElement("div");
     host.setAttribute("data-hausmanager-layer", "");
     const shadow = host.attachShadow({ mode: "open" });
-    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="pflege"></div><div data-slot="profil"></div><div data-slot="prefs"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
+    shadow.innerHTML = `<style>${STYLE}</style><div class="layer"><div data-slot="ghost"></div><div data-slot="sheet"></div><div data-slot="rules"></div><div data-slot="pflege"></div><div data-slot="profil"></div><div data-slot="verlauf"></div><div data-slot="prefs"></div><div data-slot="cele"></div><div data-slot="toast"></div><canvas aria-hidden="true"></canvas></div>`;
     document.body.appendChild(host);
     this._layerHost = host;
     this._layer = shadow.querySelector(".layer");
@@ -3108,6 +3411,7 @@ class HausmanagerCard extends HTMLElement {
     });
     this._pflege = new PflegeView(this, this._slots.pflege);
     this._profil = new ProfilView(this, this._slots.profil);
+    this._verlauf = new VerlaufView(this, this._slots.verlauf);
     this._layer.addEventListener("click", (e) => this._onClick(e));
     this._layer.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this._closeOverlays();
@@ -3168,6 +3472,7 @@ class HausmanagerCard extends HTMLElement {
           <div class="bar"><div style="width:${pct(doneCount, items.length)};background:${t.good}"></div></div>
           <div class="pills">
             <button class="pill press" data-act="profile">Profil</button>
+            <button class="pill press" data-act="verlauf">Verlauf</button>
             <button class="pill press" data-act="prefs">Vorlieben</button>
             <button class="pill press" data-act="rules">Punkte-Regeln</button>
             ${this._canMaintain() ? `<button class="pill press" data-act="pflege">Pflege</button>` : ""}
@@ -3841,6 +4146,16 @@ class HausmanagerCard extends HTMLElement {
     this._profil.show(personId);
   }
 
+  _openVerlauf(personId = null) {
+    if (!this._verlauf) return;
+    clearTimeout(this._toastTimer);
+    this._ui.toast = null;
+    this._renderToast();
+    this._closeOverlays();
+    if (this._profil && this._profil.isOpen) this._profil.hide();
+    this._verlauf.show(personId);
+  }
+
   // Mit person geht es gleich zu deren Bewertungsrunde, z. B. aus dem Profil
   async _openPrefs(person = null) {
     clearTimeout(this._toastTimer);
@@ -4134,6 +4449,9 @@ class HausmanagerCard extends HTMLElement {
         break;
       case "prefs":
         this._openPrefs();
+        break;
+      case "verlauf":
+        this._openVerlauf(el.dataset.person || null);
         break;
       case "profile":
         this._openProfile(el.dataset.person || null);

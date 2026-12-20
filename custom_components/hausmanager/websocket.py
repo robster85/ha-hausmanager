@@ -13,6 +13,7 @@ für Admins.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 import voluptuous as vol
@@ -23,6 +24,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
 from .const import DOMAIN, SIGNAL_BOARD
 from .manager import HausmanagerError, HausmanagerManager
+from .models import ARCHIVE_DAYS
 from .schema import TASK_FIELDS
 
 
@@ -32,6 +34,7 @@ def async_register(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_complete)
     websocket_api.async_register_command(hass, ws_claim)
     websocket_api.async_register_command(hass, ws_set_duration)
+    websocket_api.async_register_command(hass, ws_history)
     websocket_api.async_register_command(hass, ws_preferences)
     websocket_api.async_register_command(hass, ws_profiles_subscribe)
     websocket_api.async_register_command(hass, ws_profile_update)
@@ -137,6 +140,34 @@ async def ws_set_duration(hass: HomeAssistant, connection: websocket_api.ActiveC
         connection.send_error(msg["id"], "invalid", str(err))
         return
     connection.send_result(msg["id"], result)
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "hausmanager/history",
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+    }
+)
+@callback
+def ws_history(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
+    """Verlauf: wer wann was erledigt hat, für alle Benutzer. Höchstens eine Saison am Stück."""
+    manager = _loaded_manager(hass)
+    if manager is None:
+        connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
+        return
+    try:
+        first, last = date.fromisoformat(msg["start"]), date.fromisoformat(msg["end"])
+    except ValueError:
+        connection.send_error(msg["id"], "invalid", "Daten als JJJJ-MM-TT angeben")
+        return
+    if last < first or (last - first).days > ARCHIVE_DAYS:
+        connection.send_error(msg["id"], "invalid", f"Der Zeitraum darf höchstens {ARCHIVE_DAYS} Tage lang sein")
+        return
+    connection.send_result(
+        msg["id"],
+        {"today": manager.today().isoformat(), "entries": manager.history(first, last)},
+    )
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hausmanager/preferences"})

@@ -30,14 +30,12 @@
         "data": {
           "auto_assign": "Assign automatically",
           "age_shares": "Share by age",
-          "experiences": "Shared treats",
           "household_entity": "Suspend the household while",
           "household_state": "has this state"
         },
         "data_description": {
           "auto_assign": "New to-do items go to whoever is eligible, has time and has done the least this week relative to their share. Manually assigned items stay as they are.",
           "age_shares": "For children with a birthday: from age:share, e.g. 6:20, 8:25. Younger children get the first step.",
-          "experiences": "When the family star is reached, the children take turns choosing one of these.",
           "household_entity": "Optional, e.g. a mode helper. While it has the state below, no new tasks are created and the days do not count towards the weekly goal.",
           "household_state": "Exactly as Home Assistant shows it, e.g. the name of an option."
         }

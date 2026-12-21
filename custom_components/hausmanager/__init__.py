@@ -110,6 +110,11 @@ async def _async_register_card(hass: HomeAssistant) -> None:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HausmanagerConfigEntry) -> bool:
+    if "experiences" in entry.options:
+        # Erlebnisse als Belohnung für den Familienstern gibt es nicht mehr: alte Liste entfernen
+        hass.config_entries.async_update_entry(
+            entry, options={k: v for k, v in entry.options.items() if k != "experiences"}
+        )
     manager = HausmanagerManager(hass, entry)
     await manager.async_load()
     entry.runtime_data = manager

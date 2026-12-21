@@ -30,14 +30,12 @@
         "data": {
           "auto_assign": "Automatisch zuteilen",
           "age_shares": "Anteil nach Alter",
-          "experiences": "Gemeinsame Erlebnisse",
           "household_entity": "Haushalt aussetzen, solange",
           "household_state": "diesen Zustand hat"
         },
         "data_description": {
           "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt.",
           "age_shares": "Für Kinder mit Geburtstag: ab Alter:Anteil, z. B. 6:20, 8:25. Jüngere bekommen die erste Stufe.",
-          "experiences": "Ist der Familienstern geschafft, suchen die Kinder reihum eines davon aus.",
           "household_entity": "Optional, z. B. ein Modus-Helfer. Solange er den Zustand unten hat, entstehen keine neuen Termine und die Tage zählen nicht zum Wochenziel.",
           "household_state": "Genau so, wie Home Assistant ihn anzeigt, z. B. der Name einer Option."
         }

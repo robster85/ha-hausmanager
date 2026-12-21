@@ -23,7 +23,6 @@ from homeassistant.util import slugify
 from .const import (
     CONF_AGE_SHARES,
     CONF_AUTO_ASSIGN,
-    CONF_EXPERIENCES,
     CONF_HOUSEHOLD_ENTITY,
     CONF_HOUSEHOLD_STATE,
     DOMAIN,
@@ -425,13 +424,13 @@ class HausmanagerOptionsFlow(OptionsFlow):
             if bool(household_entity) != bool(household_state):
                 errors[CONF_HOUSEHOLD_STATE] = "household"
             if not errors:
-                experiences = [e.strip() for e in user_input.get(CONF_EXPERIENCES) or [] if e.strip()]
+                # Erlebnisse als Belohnung gibt es nicht mehr: ältere Einträge fallen beim Speichern weg
+                options = {k: v for k, v in self.config_entry.options.items() if k != "experiences"}
                 return self.async_create_entry(
                     data={
-                        **self.config_entry.options,
+                        **options,
                         CONF_AUTO_ASSIGN: bool(user_input[CONF_AUTO_ASSIGN]),
                         CONF_AGE_SHARES: format_age_shares(table),
-                        CONF_EXPERIENCES: experiences,
                         CONF_HOUSEHOLD_ENTITY: household_entity,
                         CONF_HOUSEHOLD_STATE: household_state,
                     }
@@ -441,9 +440,6 @@ class HausmanagerOptionsFlow(OptionsFlow):
             {
                 vol.Required(CONF_AUTO_ASSIGN, default=manager.auto_assign): sel.BooleanSelector(),
                 vol.Required(CONF_AGE_SHARES, default=format_age_shares(manager.age_shares)): sel.TextSelector(),
-                vol.Optional(CONF_EXPERIENCES, description=_suggest(manager.experiences or None)): sel.TextSelector(
-                    sel.TextSelectorConfig(multiple=True)
-                ),
                 vol.Optional(
                     CONF_HOUSEHOLD_ENTITY, description=_suggest(self.config_entry.options.get(CONF_HOUSEHOLD_ENTITY))
                 ): sel.EntitySelector(),

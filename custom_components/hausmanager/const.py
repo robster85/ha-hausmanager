@@ -35,9 +35,8 @@ FAMILY_LIST_NAME = "Familie"
 
 # Einstellung unter „Konfigurieren“: neue Termine automatisch zuteilen
 CONF_AUTO_ASSIGN = "auto_assign"
-# Alterstabelle für den Anteil von Kindern (Text wie „6:20, 8:25“) und Erlebnisse für den Familienstern
+# Alterstabelle für den Anteil von Kindern (Text wie „6:20, 8:25“)
 CONF_AGE_SHARES = "age_shares"
-CONF_EXPERIENCES = "experiences"
 # Haushalt aussetzen, solange eine Entität einen Zustand hat (z. B. ein Modus „Urlaub“)
 CONF_HOUSEHOLD_ENTITY = "household_entity"
 CONF_HOUSEHOLD_STATE = "household_state"

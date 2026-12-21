@@ -30,7 +30,7 @@
  * Wird von der Hausmanager-Integration ausgeliefert, braucht keine weiteren Dateien.
  */
 
-const EINKAUF_VERSION = "0.15.0";
+const EINKAUF_VERSION = "0.16.0";
 const STORE_PREFIX = "hausmanager-einkauf:";
 const UNDO_MS = 5000;
 

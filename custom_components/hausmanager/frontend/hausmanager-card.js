@@ -16,7 +16,7 @@
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.15.0";
+const CARD_VERSION = "0.16.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -3623,20 +3623,19 @@ class HausmanagerCard extends HTMLElement {
       </button>`;
   }
 
-  // Wer das nächste gemeinsame Erlebnis aussucht
+  // Familienstern als Anerkennung: was alle zusammen geschafft haben, ohne Belohnung
   _familyNote(f) {
-    if (!f || !f.goal || !f.chooser_name) return "";
+    if (!f || !f.goal) return "";
     const today = this._board.today;
     const prev = isoOf(dayNum(today) - weekdayOf(today) - 7);
     const last = f.last || {};
-    const pick = (f.experiences || []).length ? ` Zur Wahl: ${f.experiences.join(", ")}.` : "";
-    if (last.reached && last.week === prev && last.chooser_name)
+    if (last.reached && last.week === prev && !f.reached)
       return `<div class="fam-note won">${glyph(GLYPHS.star, { size: 16, stroke: 1.4, fill: STAR_PAINT[0], strokeColor: STAR_PAINT[1] })}<span>${esc(
-        `Letzte Woche habt ihr den Familienstern geschafft! ${last.chooser_name} sucht ein gemeinsames Erlebnis aus.${pick}`
+        "Letzte Woche habt ihr die Hausarbeit zusammen geschafft. Danke an alle!"
       )}</span></div>`;
     const text = f.reached
-      ? `Geschafft! Ab Montag sucht ${f.chooser_name} ein gemeinsames Erlebnis aus.`
-      : `Schafft ihr die Woche zusammen, sucht ${f.chooser_name} ein gemeinsames Erlebnis aus.`;
+      ? "Geschafft! Diese Woche habt ihr die Hausarbeit zusammen erledigt."
+      : "Der Ring zeigt, wie viel der Wochenarbeit ihr zusammen schon geschafft habt.";
     return `<div class="fam-note">${esc(text)}</div>`;
   }
 
@@ -4086,13 +4085,11 @@ class HausmanagerCard extends HTMLElement {
     if (b.age_rule)
       rules.splice(2, 0, [GLYPHS.levelUp, "none", t.text, "Der Anteil der Kinder wächst mit dem Alter, für jedes Kind nach derselben Tabelle. Er steigt am Geburtstag von selbst."]);
     if (f) {
-      const pick = (f.experiences || []).length ? ` Zur Wahl: ${f.experiences.join(", ")}.` : "";
-      const turn = f.chooser_name ? ` Als Nächstes ist ${f.chooser_name} dran.` : "";
       rules.splice(4, 0, [
         GLYPHS.house,
         "none",
         t.text,
-        `Familienstern: Schafft ihr die Wochenarbeit zusammen, gibt es einen Stern für alle, und die Kinder suchen reihum ein gemeinsames Erlebnis aus.${turn}${pick} Diese Woche: ${f.percent} %${f.stars ? `, in dieser Saison ${plural(f.stars, "Familienstern", "Familiensterne")}` : ""}.`,
+        `Familienstern: Schafft ihr die Wochenarbeit zusammen, gibt es einen Stern für alle. Wer wie viel beigetragen hat, spielt keine Rolle. Diese Woche: ${f.percent} %${f.stars ? `, in dieser Saison ${plural(f.stars, "Familienstern", "Familiensterne")}` : ""}.`,
       ]);
     }
     const ladder = GEMS.map((name, k) => {

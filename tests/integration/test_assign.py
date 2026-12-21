@@ -127,7 +127,6 @@ async def test_off_by_default_and_switched_in_settings(hass: HomeAssistant, free
     assert entry.options == {
         **AUTO,
         "age_shares": table,
-        "experiences": [],
         "household_entity": None,
         "household_state": None,
     }

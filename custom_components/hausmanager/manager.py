@@ -24,7 +24,6 @@ from .const import (
     AWAY_DAYS_KEEP,
     CONF_AGE_SHARES,
     CONF_AUTO_ASSIGN,
-    CONF_EXPERIENCES,
     CONF_HOUSEHOLD_ENTITY,
     CONF_HOUSEHOLD_STATE,
     EVENT_TASK_COMPLETED,
@@ -210,11 +209,10 @@ class HausmanagerManager:
         self.season = 1
         self.season_week = 0  # abgeschlossene Wochen der laufenden Saison
         self.plan: dict[str, Any] = {}
-        # Familienstern: Sterne der Saison und insgesamt, wer als Nächstes ein Erlebnis
-        # aussucht, und wie die letzte abgeschlossene Woche ausging
+        # Familienstern: Sterne der Saison und insgesamt und wie die letzte abgeschlossene
+        # Woche ausging. Reine Anerkennung, keine Belohnung
         self.family_stars = 0
         self.family_stars_total = 0
-        self.family_turn: str | None = None
         self.family_last: dict[str, Any] = {}
         self._listeners: list[Callable[[], None]] = []
         self._entity_signature: tuple = ()
@@ -256,8 +254,8 @@ class HausmanagerManager:
         family = data.get("family") or {}
         self.family_stars = int(family.get("stars") or 0)
         self.family_stars_total = int(family.get("stars_total") or 0)
-        self.family_turn = family.get("turn")
-        self.family_last = dict(family.get("last") or {})
+        # Ältere Stände: wer reihum ein Erlebnis aussuchte, gibt es nicht mehr
+        self.family_last = {k: v for k, v in (family.get("last") or {}).items() if k != "chooser"}
         household = data.get("household") or {}
         self.household = {"from": household.get("from"), "until": household.get("until")}
         self.away_days = sorted(str(d) for d in household.get("days") or [])
@@ -313,7 +311,6 @@ class HausmanagerManager:
             "family": {
                 "stars": self.family_stars,
                 "stars_total": self.family_stars_total,
-                "turn": self.family_turn,
                 "last": self.family_last,
             },
             "household": {**self.household, "days": self.away_days},
@@ -2170,19 +2167,16 @@ class HausmanagerManager:
             family_points += score.points
             family_goal += score.goal
         if self.persons:
-            # Alle zusammen haben die Wochenarbeit geschafft: ein Stern für die Familie, ein Kind sucht aus
+            # Alle zusammen haben die Wochenarbeit geschafft: ein Stern für die Familie
             reached = family_goal > 0 and family_points >= family_goal
-            chooser = self._family_chooser() if reached else None
             if reached:
                 self.family_stars += 1
                 self.family_stars_total += 1
-                self.family_turn = self._family_next(chooser)
             self.family_last = {
                 "week": monday.isoformat(),
                 "points": family_points,
                 "goal": family_goal,
                 "reached": reached,
-                "chooser": chooser,
             }
         self.season_week += 1
         if self.season_week >= SEASON_WEEKS:
@@ -2216,11 +2210,6 @@ class HausmanagerManager:
         except (KeyError, ValueError):
             return AGE_SHARES
 
-    @property
-    def experiences(self) -> list[str]:
-        """Erlebnisse, aus denen beim Familienstern ausgesucht wird (frei, nur in Home Assistant)."""
-        return [str(e).strip() for e in self.entry.options.get(CONF_EXPERIENCES) or [] if str(e).strip()]
-
     @staticmethod
     def task_points(task: Task) -> int:
         """Punkte einer Aufgabe nach ihrem Gewicht."""
@@ -2237,27 +2226,8 @@ class HausmanagerManager:
             return float(min(100, max(0, share)))
         return float(person.share)
 
-    def _family_order(self) -> list[str]:
-        """Wer reihum ein Erlebnis aussucht: die Kinder, ohne Kinder alle."""
-        children = [p.id for p in self.persons.values() if p.child]
-        return children or list(self.persons)
-
-    def _family_chooser(self) -> str | None:
-        order = self._family_order()
-        if not order:
-            return None
-        return self.family_turn if self.family_turn in order else order[0]
-
-    def _family_next(self, chooser: str | None) -> str | None:
-        order = self._family_order()
-        if not order:
-            return None
-        if chooser not in order:
-            return order[0]
-        return order[(order.index(chooser) + 1) % len(order)]
-
     def family(self) -> dict[str, Any] | None:
-        """Familienstern für die Karte: Fortschritt der Woche, Sterne, wer als Nächstes aussucht."""
+        """Familienstern für die Karte: Fortschritt der Woche und Sterne."""
         if not self.persons:
             return None
         monday = monday_of(self.today())
@@ -2265,10 +2235,6 @@ class HausmanagerManager:
         ids = [pid for pid, t in targets.items() if t.goal > 0 and pid in self.persons]
         goal = sum(targets[pid].goal for pid in ids)
         points = sum(self.week_points(pid, monday) for pid in ids)
-        chooser = self._family_chooser()
-        last = dict(self.family_last)
-        if last.get("chooser") in self.persons:
-            last["chooser_name"] = self.persons[last["chooser"]].name
         return {
             "points": points,
             "goal": goal,
@@ -2276,10 +2242,7 @@ class HausmanagerManager:
             "reached": goal > 0 and points >= goal,
             "stars": self.family_stars,
             "stars_total": self.family_stars_total,
-            "chooser": chooser,
-            "chooser_name": self.persons[chooser].name if chooser in self.persons else None,
-            "last": last,
-            "experiences": self.experiences,
+            "last": dict(self.family_last),
         }
 
     # --------------------------------------------------------------- Zuteilung

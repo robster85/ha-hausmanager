@@ -188,12 +188,12 @@ async def test_share_follows_the_age_of_a_child(hass: HomeAssistant, freezer: Fr
     assert result["errors"] == {"age_shares": "invalid"}
     assert "acht:35" in result["description_placeholders"]["error"]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"auto_assign": False, "age_shares": "8:35; 6:10", "experiences": [" Beispiel ", ""]}
+        result["flow_id"], {"auto_assign": False, "age_shares": "8:35; 6:10"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     manager = entry.runtime_data
-    assert (manager.age_shares, manager.experiences) == (((6, 10), (8, 35)), ["Beispiel"])
+    assert manager.age_shares == ((6, 10), (8, 35))
     assert manager.share_of(manager.persons["jo"], today) == 10
 
 
@@ -215,20 +215,16 @@ async def test_birthday_in_the_person_form(hass: HomeAssistant, freezer: FrozenD
     assert entry.runtime_data.share_of(kim, date(2026, 12, 19)) == 30 + 5
 
 
-async def test_family_star_and_whose_turn_it_is(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+async def test_family_star_is_recognition_only(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
     persons = [{"name": "Alex"}, {"name": "Kim", "child": True}, {"name": "Jo", "child": True}]
     entry = await _setup(hass, freezer, persons=persons)
     manager = entry.runtime_data
     family = manager.board()["family"]
     goal = family["goal"]
     assert goal == sum(manager.score(pid).goal for pid in ("alex", "kim", "jo"))
-    assert (family["points"], family["reached"], family["stars"], family["chooser"], family["chooser_name"]) == (
-        0,
-        False,
-        0,
-        "kim",
-        "Kim",
-    )
+    assert (family["points"], family["reached"], family["stars"]) == (0, False, 0)
+    # Keine Belohnung: niemand sucht etwas aus, keine Erlebnisse
+    assert not {"chooser", "chooser_name", "experiences"} & set(family)
 
     # Wer wie viel macht, ist egal: zusammen muss die Woche geschafft sein
     for _ in range(goal):
@@ -237,28 +233,26 @@ async def test_family_star_and_whose_turn_it_is(hass: HomeAssistant, freezer: Fr
     assert (family["points"], family["percent"], family["reached"]) == (goal, 100, True)
 
     await _new_week(hass, freezer)
-    assert (manager.family_stars, manager.family_stars_total, manager.family_turn) == (1, 1, "jo")
+    assert (manager.family_stars, manager.family_stars_total) == (1, 1)
     family = manager.board()["family"]
     assert family["last"] == {
         "week": "2026-12-14",
         "points": goal,
         "goal": goal,
         "reached": True,
-        "chooser": "kim",
-        "chooser_name": "Kim",
     }
-    assert (family["stars"], family["chooser"], family["points"], family["experiences"]) == (1, "jo", 0, [])
+    assert (family["stars"], family["points"]) == (1, 0)
 
-    # Eine Woche ohne genug: kein Stern, die Reihe bleibt bei Jo
+    # Eine Woche ohne genug: kein Stern
     await _new_week(hass, freezer, MONDAY + timedelta(days=7))
-    assert (manager.family_stars, manager.family_turn) == (1, "jo")
-    assert (manager.family_last["reached"], manager.family_last["chooser"]) == (False, None)
+    assert manager.family_stars == 1
+    assert manager.family_last["reached"] is False
 
     # Übersteht einen Neustart
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     manager = entry.runtime_data
-    assert (manager.family_stars, manager.family_stars_total, manager.family_turn) == (1, 1, "jo")
+    assert (manager.family_stars, manager.family_stars_total) == (1, 1)
     exported = await hass.services.async_call(DOMAIN, "export_data", {}, blocking=True, return_response=True)
     assert exported["family"]["stars"] == 1
 
@@ -334,3 +328,15 @@ async def test_plan_from_older_rules_is_recalculated(hass: HomeAssistant, freeze
     await hass.services.async_call(DOMAIN, "generate", {}, blocking=True, return_response=True)
     await hass.async_block_till_done()
     assert manager.plan == expected
+
+
+async def test_old_experiences_are_removed_on_start(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    # Ältere Versionen hatten eine Liste von Erlebnissen als Belohnung: sie fällt beim Start weg
+    freezer.move_to(SATURDAY)
+    entry = MockConfigEntry(
+        domain=DOMAIN, title="Hausmanager", data={}, options={"auto_assign": False, "experiences": ["Beispiel"]}
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.options == {"auto_assign": False}

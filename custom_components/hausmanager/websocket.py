@@ -7,8 +7,8 @@ die Karte nur, wenn die Bewertungsrunde offen ist, die Profile nur, solange
 ein Profil offen ist. Im Profil lassen sich Anzeigename und Farbe ändern.
 Diese Befehle stehen jedem angemeldeten Benutzer offen, auch ohne Adminrechte.
 
-Die Pflege-Ansicht (Katalog lesen, Aufgaben anlegen, ändern, löschen) ist nur
-für Admins.
+Die Pflege-Ansicht (Katalog lesen, Aufgaben anlegen, ändern, löschen) ist für
+Admins und für die Benutzer, die unter „Konfigurieren“ dafür freigegeben sind.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 
-from .const import DOMAIN, SIGNAL_BOARD
+from .const import CONF_MAINTAIN_USERS, DOMAIN, SIGNAL_BOARD
 from .manager import HausmanagerError, HausmanagerManager
 from .models import ARCHIVE_DAYS
 from .schema import TASK_FIELDS
@@ -55,9 +56,23 @@ def _loaded_manager(hass: HomeAssistant) -> HausmanagerManager | None:
     return None
 
 
-def _board(hass: HomeAssistant) -> dict[str, Any]:
+def _may_maintain(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> bool:
+    """Darf dieser Benutzer Aufgaben pflegen? Admins immer, andere nur mit Freigabe in den Einstellungen."""
+    return connection.user.is_admin or any(
+        connection.user.id in (entry.options.get(CONF_MAINTAIN_USERS) or [])
+        for entry in hass.config_entries.async_entries(DOMAIN)
+    )
+
+
+def _require_maintain(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> None:
+    if not _may_maintain(hass, connection):
+        raise Unauthorized
+
+
+def _board(hass: HomeAssistant, connection: websocket_api.ActiveConnection) -> dict[str, Any]:
     manager = _loaded_manager(hass)
-    return manager.board() if manager else {"loaded": False}
+    board = manager.board() if manager else {"loaded": False}
+    return {**board, "can_maintain": _may_maintain(hass, connection)}
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hausmanager/board/subscribe"})
@@ -67,7 +82,7 @@ def ws_board_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConn
 
     @callback
     def send() -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], _board(hass)))
+        connection.send_message(websocket_api.event_message(msg["id"], _board(hass, connection)))
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_BOARD, send)
     connection.send_result(msg["id"])
@@ -231,7 +246,7 @@ async def ws_profile_update(
     )
 
 
-# --------------------------------------------------------------- Pflege (nur Admins)
+# --------------------------------------------------------------- Pflege (Admins und Freigegebene)
 
 
 def _catalog(hass: HomeAssistant) -> dict[str, Any]:
@@ -240,14 +255,16 @@ def _catalog(hass: HomeAssistant) -> dict[str, Any]:
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hausmanager/catalog/subscribe"})
-@websocket_api.require_admin
 @callback
 def ws_catalog_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Alle Aufgaben mit ihren Einstellungen, jetzt und nach jeder Änderung."""
+    _require_maintain(hass, connection)
 
     @callback
     def send() -> None:
-        connection.send_message(websocket_api.event_message(msg["id"], _catalog(hass)))
+        # Die Freigabe kann wegfallen, während die Pflege offen ist
+        if _may_maintain(hass, connection):
+            connection.send_message(websocket_api.event_message(msg["id"], _catalog(hass)))
 
     connection.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_BOARD, send)
     connection.send_result(msg["id"])
@@ -261,10 +278,10 @@ def ws_catalog_subscribe(hass: HomeAssistant, connection: websocket_api.ActiveCo
         vol.Required("task"): vol.Schema(TASK_FIELDS),
     }
 )
-@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_task_save(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Aufgabe ändern (mit task_id, auch nur einzelne Felder) oder neu anlegen (ohne)."""
+    _require_maintain(hass, connection)
     manager = _loaded_manager(hass)
     if manager is None:
         connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")
@@ -282,10 +299,10 @@ async def ws_task_save(hass: HomeAssistant, connection: websocket_api.ActiveConn
 
 
 @websocket_api.websocket_command({vol.Required("type"): "hausmanager/task/remove", vol.Required("task_id"): str})
-@websocket_api.require_admin
 @websocket_api.async_response
 async def ws_task_remove(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]) -> None:
     """Aufgabe löschen. Offenes fällt weg, Erledigtes und Punkte bleiben."""
+    _require_maintain(hass, connection)
     manager = _loaded_manager(hass)
     if manager is None:
         connection.send_error(msg["id"], "not_loaded", "Hausmanager ist nicht geladen")

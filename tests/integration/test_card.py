@@ -188,7 +188,7 @@ async def test_board_follows_the_config_entry(
     assert await async_setup_component(hass, DOMAIN, {})
     await client.send_json_auto_id({"type": "hausmanager/board/subscribe"})
     assert (await client.receive_json())["success"]
-    assert await _next_board(client) == {"loaded": False}
+    assert await _next_board(client) == {"loaded": False, "can_maintain": True}
 
     # Das Abo übersteht Einrichten und Entladen des Eintrags
     entry = MockConfigEntry(domain=DOMAIN, title="Hausmanager", data={})
@@ -200,7 +200,7 @@ async def test_board_follows_the_config_entry(
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
-    assert await _board_where(client, loaded=False) == {"loaded": False}
+    assert await _board_where(client, loaded=False) == {"loaded": False, "can_maintain": True}
     await client.send_json_auto_id({"type": "hausmanager/complete", "occurrence_id": "gibt_es_nicht"})
     msg = await client.receive_json()
     assert (msg["success"], msg["error"]["code"]) == (False, "not_loaded")
@@ -324,20 +324,20 @@ async def test_card_is_served(hass: HomeAssistant, hass_client_no_auth: Any, fre
     await _setup(hass, freezer)
 
     assert hass.data[DATA_EXTRA_MODULE_URL] == {
-        "/hausmanager_static/hausmanager-card.js?v=0.16.0",
-        "/hausmanager_static/hausmanager-einkauf-card.js?v=0.16.0",
+        "/hausmanager_static/hausmanager-card.js?v=0.17.0",
+        "/hausmanager_static/hausmanager-einkauf-card.js?v=0.17.0",
     }
     client = await hass_client_no_auth()  # ohne Anmeldung, wie jede Datei des Frontends
     response = await client.get("/hausmanager_static/hausmanager-card.js")
     assert response.status == 200
     text = await response.text()
     assert 'customElements.define("hausmanager-card"' in text
-    assert 'const CARD_VERSION = "0.16.0"' in text
+    assert 'const CARD_VERSION = "0.17.0"' in text
     response = await client.get("/hausmanager_static/hausmanager-einkauf-card.js")
     assert response.status == 200
     text = await response.text()
     assert 'customElements.define("hausmanager-einkauf-card"' in text
-    assert 'const EINKAUF_VERSION = "0.16.0"' in text
+    assert 'const EINKAUF_VERSION = "0.17.0"' in text
 
 
 async def test_card_needs_no_frontend(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:

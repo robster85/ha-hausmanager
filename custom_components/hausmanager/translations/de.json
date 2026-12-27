@@ -31,13 +31,15 @@
           "auto_assign": "Automatisch zuteilen",
           "age_shares": "Anteil nach Alter",
           "household_entity": "Haushalt aussetzen, solange",
-          "household_state": "diesen Zustand hat"
+          "household_state": "diesen Zustand hat",
+          "maintain_users": "Pflegen dürfen auch"
         },
         "data_description": {
           "auto_assign": "Neue Termine bekommt, wer infrage kommt, Zeit hat und diese Woche im Verhältnis zum Anteil am wenigsten gemacht hat. Von Hand Zugeteiltes bleibt.",
           "age_shares": "Für Kinder mit Geburtstag: ab Alter:Anteil, z. B. 6:20, 8:25. Jüngere bekommen die erste Stufe.",
           "household_entity": "Optional, z. B. ein Modus-Helfer. Solange er den Zustand unten hat, entstehen keine neuen Termine und die Tage zählen nicht zum Wochenziel.",
-          "household_state": "Genau so, wie Home Assistant ihn anzeigt, z. B. der Name einer Option."
+          "household_state": "Genau so, wie Home Assistant ihn anzeigt, z. B. der Name einer Option.",
+          "maintain_users": "Benutzer ohne Adminrechte, die auf der Karte Aufgaben anlegen, ändern und löschen dürfen, z. B. das Konto eines Familien-Tablets. Das kann dann jeder, der das Gerät benutzt. Admins dürfen immer."
         }
       },
       "person_add": {

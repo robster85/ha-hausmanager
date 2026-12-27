@@ -1,6 +1,6 @@
 """Pflege-Ansicht der Karte: Katalog lesen, Aufgaben anlegen, ändern und löschen.
 
-Nur für Admins. Alle Personen und Aufgaben sind erfunden.
+Nur für Admins und freigegebene Benutzer. Alle Personen und Aufgaben sind erfunden.
 """
 
 from datetime import datetime, timedelta
@@ -254,3 +254,64 @@ async def test_only_admins_maintain(
     await hass.services.async_call(DOMAIN, "skip", {"occurrence_id": occ.id}, blocking=True, context=user)
     await hass.services.async_call(DOMAIN, "set_task", {"task_id": "beispiel_samstag", "active": False}, blocking=True)
     assert manager.tasks["beispiel_samstag"].active is False
+
+
+async def test_released_users_maintain(
+    hass: HomeAssistant,
+    hass_ws_client: Any,
+    hass_read_only_access_token: str,
+    hass_read_only_user: Any,
+    hass_admin_user: Any,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Freigabe unter „Konfigurieren“: pflegen auf der Karte ja, Aktionen für Admins weiter nein."""
+    client = await hass_ws_client(hass, hass_read_only_access_token)
+    other = await hass_ws_client(hass, hass_read_only_access_token)
+    third = await hass_ws_client(hass, hass_read_only_access_token)
+    entry = await _setup(hass, freezer)
+    manager = entry.runtime_data
+    task = {"name": "Beispiel neu", "rhythm": "daily", "duration": 5}
+
+    await client.send_json_auto_id({"type": "hausmanager/board/subscribe"})
+    assert (await client.receive_json())["success"]
+    assert (await client.receive_json())["event"]["can_maintain"] is False
+
+    # Zur Auswahl stehen nur Benutzer ohne Adminrechte
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {"next_step_id": "settings"})
+    field = result["data_schema"].schema["maintain_users"]
+    offered = {option["value"] for option in field.config["options"]}
+    assert hass_read_only_user.id in offered
+    assert hass_admin_user.id not in offered
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"auto_assign": False, "age_shares": "6:20", "maintain_users": [hass_read_only_user.id]}
+    )
+    assert result["type"] == "create_entry"
+    await hass.async_block_till_done()
+
+    # Die offene Karte erfährt es ohne Neuladen
+    assert (await client.receive_json())["event"]["can_maintain"] is True
+
+    result = await _ws(other, type="hausmanager/task/save", task=task)
+    assert result["success"], result
+    assert "beispiel_neu" in manager.tasks
+    assert (await _ws(other, type="hausmanager/task/save", task_id="beispiel_neu", task={"duration": 10}))["success"]
+    assert manager.tasks["beispiel_neu"].duration == 10
+    assert (await _ws(other, type="hausmanager/task/remove", task_id="beispiel_neu"))["success"]
+    assert "beispiel_neu" not in manager.tasks
+    assert (await _ws(other, type="hausmanager/catalog/subscribe"))["success"]
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "remove_person",
+            {"person_id": "kim"},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+
+    # Freigabe zurücknehmen wirkt sofort
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "maintain_users": []})
+    await hass.async_block_till_done()
+    result = await _ws(third, type="hausmanager/task/save", task=task)
+    assert (result["success"], result["error"]["code"]) == (False, "unauthorized")

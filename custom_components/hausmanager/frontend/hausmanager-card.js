@@ -9,14 +9,14 @@
  * heute vorziehen kann. „Vorlieben“ öffnet eine Bewertungsrunde: mag ich,
  * egal oder lieber nicht, Aufgabe für Aufgabe. „Profil“ (auch über Bild oder
  * Namen einer Person) zeigt Erfolge, Edelsteine und Punkte pro Woche; Name,
- * Farbe und „Punkte anzeigen“ lassen sich dort ändern. „Pflege“ (nur für Admins) öffnet alle Aufgaben,
+ * Farbe und „Punkte anzeigen“ lassen sich dort ändern. „Pflege“ (für Admins und freigegebene Benutzer) öffnet alle Aufgaben,
  * in Reitern nach Rhythmus oder nach Person, zum Anlegen, Ändern und Pausieren.
  *
  * Die Karte bekommt nur Anzeigedaten (Websocket hausmanager/board/subscribe)
  * und braucht keine weiteren Dateien. Sie wird von der Integration ausgeliefert.
  */
 
-const CARD_VERSION = "0.16.0";
+const CARD_VERSION = "0.17.0";
 const FAMILY = "family";
 const FAMILY_COLOR = "#546e7a";
 const DEFAULT_ICON = "mdi:broom";
@@ -669,7 +669,7 @@ function reducedMotion() {
 
 // ------------------------------------------------------------------ Pflege
 
-// Aufgaben pflegen: Liste links, Bearbeiten rechts (schmal: nacheinander). Nur für Admins.
+// Aufgaben pflegen: Liste links, Bearbeiten rechts (schmal: nacheinander). Für Admins und freigegebene Benutzer.
 // Personen, Anteile und Kalender bleiben im Dialog „Konfigurieren“ der Integration.
 
 const RHYTHMS = [
@@ -905,7 +905,7 @@ class PflegeView {
       else Promise.resolve(unsub()).catch(() => {});
     } catch (err) {
       if (!this.st) return;
-      this.st.error = err && err.code === "unauthorized" ? "Aufgaben pflegen dürfen nur Admins." : this.card._errorText(err);
+      this.st.error = err && err.code === "unauthorized" ? "Dieser Benutzer darf keine Aufgaben pflegen. Freigeben lässt er sich unter „Konfigurieren“." : this.card._errorText(err);
       this._renderList();
     }
   }
@@ -3419,9 +3419,9 @@ class HausmanagerCard extends HTMLElement {
     this._applyTheme();
   }
 
-  // Pflege nur für Admins; mit „pflege: false“ lässt sich der Knopf ausblenden, z. B. auf einem Familien-Tablet
+  // Wer pflegen darf, entscheidet die Integration (Admins und freigegebene Benutzer); „pflege: false“ blendet den Knopf aus
   _canMaintain() {
-    return this._config.pflege !== false && !!(this._hass && this._hass.user && this._hass.user.is_admin);
+    return this._config.pflege !== false && !!(this._board && this._board.can_maintain);
   }
 
   _renderAll() {

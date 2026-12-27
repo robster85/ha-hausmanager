@@ -25,6 +25,7 @@ from .const import (
     CONF_AUTO_ASSIGN,
     CONF_HOUSEHOLD_ENTITY,
     CONF_HOUSEHOLD_STATE,
+    CONF_MAINTAIN_USERS,
     DOMAIN,
 )
 from .manager import HausmanagerError, HausmanagerManager
@@ -409,9 +410,22 @@ class HausmanagerOptionsFlow(OptionsFlow):
 
     # Einstellungen -----------------------------------------------------------
 
+    async def _maintain_options(self) -> list[sel.SelectOptionDict]:
+        """Benutzer ohne Adminrechte. Admins dürfen ohnehin pflegen."""
+        users = [
+            u
+            for u in await self.hass.auth.async_get_users()
+            if u.is_active and not u.system_generated and not u.is_admin
+        ]
+        return [
+            sel.SelectOptionDict(value=u.id, label=u.name or u.id)
+            for u in sorted(users, key=lambda u: (u.name or "").casefold())
+        ]
+
     async def async_step_settings(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         placeholders = {"error": ""}
+        users = await self._maintain_options()
         if user_input is not None:
             table = None
             try:
@@ -433,9 +447,12 @@ class HausmanagerOptionsFlow(OptionsFlow):
                         CONF_AGE_SHARES: format_age_shares(table),
                         CONF_HOUSEHOLD_ENTITY: household_entity,
                         CONF_HOUSEHOLD_STATE: household_state,
+                        CONF_MAINTAIN_USERS: list(user_input.get(CONF_MAINTAIN_USERS) or []),
                     }
                 )
         manager = self._manager
+        known = {u["value"] for u in users}
+        maintain = [u for u in self.config_entry.options.get(CONF_MAINTAIN_USERS) or [] if u in known]
         schema = vol.Schema(
             {
                 vol.Required(CONF_AUTO_ASSIGN, default=manager.auto_assign): sel.BooleanSelector(),
@@ -446,6 +463,9 @@ class HausmanagerOptionsFlow(OptionsFlow):
                 vol.Optional(
                     CONF_HOUSEHOLD_STATE, description=_suggest(self.config_entry.options.get(CONF_HOUSEHOLD_STATE))
                 ): sel.TextSelector(),
+                vol.Optional(CONF_MAINTAIN_USERS, description=_suggest(maintain)): sel.SelectSelector(
+                    sel.SelectSelectorConfig(options=users, multiple=True, mode=sel.SelectSelectorMode.LIST)
+                ),
             }
         )
         return self.async_show_form(

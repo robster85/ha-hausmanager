@@ -40,6 +40,8 @@ CONF_AGE_SHARES = "age_shares"
 # Haushalt aussetzen, solange eine Entität einen Zustand hat (z. B. ein Modus „Urlaub“)
 CONF_HOUSEHOLD_ENTITY = "household_entity"
 CONF_HOUSEHOLD_STATE = "household_state"
+# Benutzer (IDs), die ohne Adminrechte Aufgaben auf der Karte pflegen dürfen, z. B. ein Familien-Tablet
+CONF_MAINTAIN_USERS = "maintain_users"
 
 # So viele Tage merkt sich die Integration, an denen der Haushalt ausgesetzt war
 AWAY_DAYS_KEEP = 60
